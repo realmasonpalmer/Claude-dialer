@@ -73,6 +73,8 @@ struct BreathingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startedAt = Date()
     @State private var elapsed: Double = 0
+    /// False for the first frame, so the first breath in grows from small like every other one.
+    @State private var shown = false
     private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
     private var finished: Bool { elapsed >= durationSeconds }
@@ -98,6 +100,7 @@ struct BreathingView: View {
 
     var body: some View {
         let (phase, remaining) = current
+        let big = shown && phase.expanded
         let secondsLeft = max(0, Int((durationSeconds - elapsed).rounded(.up)))
         ZStack {
             Brand.navy
@@ -107,8 +110,8 @@ struct BreathingView: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     LinearGradient(colors: [phase.color.opacity(0.35), phase.color.opacity(0.03)], startPoint: .bottom, endPoint: .top)
-                        .frame(height: phase.expanded ? g.size.height : 0)
-                        .animation(movement, value: phase.expanded)
+                        .frame(height: big ? g.size.height : 0)
+                        .animation(movement, value: big)
                         .animation(reduceMotion ? nil : .easeInOut(duration: 1), value: phase.kind)
                 }
             }
@@ -126,8 +129,8 @@ struct BreathingView: View {
                         .fill(LinearGradient(colors: [phase.color.opacity(0.9), phase.secondary.opacity(0.7)],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                         .shadow(color: phase.color.opacity(0.5), radius: 24)
-                        .frame(width: (phase.expanded ? 0.9 : 0.4) * 180, height: (phase.expanded ? 0.9 : 0.4) * 180)
-                        .animation(movement, value: phase.expanded)
+                        .frame(width: (big ? 0.9 : 0.4) * 180, height: (big ? 0.9 : 0.4) * 180)
+                        .animation(movement, value: big)
                         .animation(reduceMotion ? nil : .easeInOut(duration: 1), value: phase.kind)
                     Image(systemName: "wind").font(.system(size: 26, weight: .light)).foregroundStyle(Brand.text)
                 }
@@ -153,7 +156,7 @@ struct BreathingView: View {
                     Text("\(secondsLeft / 60):\(String(format: "%02d", secondsLeft % 60)) remaining")
                         .font(.caption.monospacedDigit()).foregroundStyle(Brand.muted)
                     if finished {
-                        Button("Start again") { startedAt = Date(); elapsed = 0 }
+                        Button("Start again") { shown = false; startedAt = Date(); elapsed = 0; DispatchQueue.main.async { shown = true } }
                             .buttonStyle(BrandPrimaryButton())
                     }
                     Text("Breathe comfortably. Stop if you feel dizzy or uncomfortable.")
@@ -178,6 +181,7 @@ struct BreathingView: View {
         .overlay(alignment: .top) { Rectangle().fill(Brand.teal).frame(height: 3) }
         .clipped()
         .environment(\.colorScheme, .dark)
+        .onAppear { DispatchQueue.main.async { shown = true } }
         .onReceive(tick) { _ in
             guard !finished else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) {
