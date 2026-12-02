@@ -509,7 +509,7 @@ private struct ActionBar: View {
                 EmptyView()
             }
                 Button { session.askCoach() } label: {
-                    Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me (space)", systemImage: "sparkles")
+                    Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me (space bar)", systemImage: "sparkles")
                 }
                 .buttonStyle(BrandPrimaryButton(color: Brand.blue))
                 .keyboardShortcut("j", modifiers: .command)
