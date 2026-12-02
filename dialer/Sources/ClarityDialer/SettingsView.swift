@@ -26,6 +26,7 @@ private struct ConnectionsTab: View {
     @State private var anthropicKey = Keychain.read(.anthropic) ?? ""
     @State private var openaiKey = Keychain.read(.openai) ?? ""
     @State private var openaiStatus = ""
+    @AppStorage("calendlyEventURL") private var calendlyEventURL = ""
     @State private var claudeStatus = CallReview.hasKey ? "Saved" : "Off"
 
     var body: some View {
@@ -90,6 +91,7 @@ private struct ConnectionsTab: View {
             }
             Section {
                 TextField("Calendly link", text: $calendlyURL)
+                TextField("Calendly meeting link for the AI (like …/clarity_consulting/30min)", text: $calendlyEventURL)
                 Text("Oliver's calendar (from this Mac's Calendar app)").font(.caption).foregroundStyle(.secondary)
                 ForEach(OliverCalendar.shared.calendars, id: \.id) { c in
                     Toggle("\(c.title) · \(c.source)", isOn: Binding(

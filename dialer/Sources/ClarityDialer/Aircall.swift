@@ -261,9 +261,11 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
         case "ai":
             Log.add("ai", (body["text"] as? String) ?? "")
         case "aiTool":
-            let out = AIAgent.shared.tool(name: (body["name"] as? String) ?? "", args: (body["args"] as? String) ?? "{}")
-            let id = (body["id"] as? String) ?? ""
-            Task { _ = try? await webView.callAsyncJavaScript("window.__clarityAI.reply(i, o);", arguments: ["i": id, "o": out], contentWorld: .page) }
+            let name = (body["name"] as? String) ?? "", args = (body["args"] as? String) ?? "{}", id = (body["id"] as? String) ?? ""
+            Task {
+                let out = await AIAgent.shared.tool(name: name, args: args)
+                _ = try? await webView.callAsyncJavaScript("window.__clarityAI.reply(i, o);", arguments: ["i": id, "o": out], contentWorld: .page)
+            }
         default: break
         }
     }

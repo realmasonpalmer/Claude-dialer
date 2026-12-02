@@ -1,3 +1,4 @@
+import AppKit
 import EventKit
 import Foundation
 import Observation
@@ -54,14 +55,26 @@ final class AIAgent {
     }
 
     /// The agent called a tool. Returns what to tell it back.
-    func tool(name: String, args: String) -> String {
+    /// The agent called a tool. Returns what to tell it back.
+    func tool(name: String, args: String) async -> String {
         guard name == "book_meeting" else { return "unknown tool" }
         let json = (try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]) ?? [:]
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd'T'HH:mm"; f.timeZone = .current
         guard let s = json["start"] as? String, let start = f.date(from: s) else { return "Bad time. Use one of the open times exactly." }
         let email = (json["email"] as? String) ?? lead?.email ?? ""
-        let r = OliverCalendar.shared.book(start: start, lead: lead, email: email)
-        status = r.hasPrefix("Booked") ? "📅 \(r)" : r
+        status = "Booking on Calendly…"
+        let say = DateFormatter(); say.dateFormat = "EEE MMM d, h:mm a"
+        let r: String
+        if let why = await CalendlyBooker.shared.book(start: start, name: lead?.name ?? "", email: email) {
+            Log.add("ai", "calendly failed (\(why)), using the Mac Calendar")
+            let cal = OliverCalendar.shared.book(start: start, lead: lead, email: email)
+            r = cal.hasPrefix("Booked") ? cal + " Tell them Oliver will send the invite." : "Couldn't book (\(why)). Tell them Oliver will email to confirm."
+            NSSound(named: "Basso")?.play()
+        } else {
+            r = "Booked \(say.string(from: start)). Calendly is emailing the invite to \(email)."
+            NSSound(named: "Glass")?.play()
+        }
+        status = r.hasPrefix("Booked") ? "📅 \(r)" : "⚠️ \(r) Send the invite yourself."
         Log.add("ai", "book_meeting \(s) \(email): \(r)")
         return r
     }
@@ -84,7 +97,7 @@ final class AIAgent {
         Rules:
         - You are an AI assistant calling for Clarity. If asked, say so honestly.
         - Talk like a real person: short, warm, one question at a time. Let them talk.
-        - Offer two of the open times. When they pick one, confirm their email, then call book_meeting.
+        - Offer two of the open times. When they pick one, confirm their email, say \"one sec, locking that in\", then call book_meeting.
         - Only book a time from the list. After booking, read back the day and time, thank them and wrap up.
         - If they ask to stop calling, apologize and say you'll take them off the list.
         """
