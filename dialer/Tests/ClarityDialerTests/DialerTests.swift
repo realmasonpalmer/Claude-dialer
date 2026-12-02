@@ -648,3 +648,21 @@ final class StagePriorityTests: XCTestCase {
         XCTAssertEqual(["New", "3rd Contact", "1st Contact", "2nd Contact", "Contacted", "Interested"].map(Rules.stagePriority), [3, 4, 2, 1, 2, 0])
     }
 }
+
+import JavaScriptCore
+
+/// The scripts injected into the Aircall phone must parse, or every hook (AI agent, transcript,
+/// voicemail beep) silently stops working.
+final class InjectedScriptTests: XCTestCase {
+    @MainActor func testScriptsParse() {
+        for (name, src) in [("beepListener", AircallPhone.beepListener), ("builtInMicOnly", AircallPhone.builtInMicOnly),
+                            ("minimalScript", AircallPhone.minimalScript), ("navyTheme", AircallPhone.navyTheme)] {
+            let ctx = JSContext()!
+            var err: String?
+            ctx.exceptionHandler = { _, e in err = e?.toString() }
+            ctx.setObject(src, forKeyedSubscript: "src" as NSString)
+            ctx.evaluateScript("new Function(src)") // parses without running
+            XCTAssertNil(err, "\(name) has a JavaScript error: \(err ?? "")")
+        }
+    }
+}

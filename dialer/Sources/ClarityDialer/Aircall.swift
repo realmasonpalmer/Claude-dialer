@@ -145,7 +145,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     /// Found by where it is, not by class names (which change) or labels (gone when Aircall shows
     /// icons only): the narrow column running down the left edge of the page. Re-applied whenever
     /// Aircall redraws.
-    private static let minimalScript = """
+    static let minimalScript = """
         (function () {
           var hidden = null;
           function navColumn() {
@@ -178,7 +178,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     /// of targeting them this finds every dark gray background or border and swaps it for the
     /// matching shade of Clarity navy. Colored parts (green call buttons, red badges) stay as they are.
     /// Runs again whenever the page changes.
-    private static let navyTheme = """
+    static let navyTheme = """
     (function () {
       if (window.__clarityTheme) return;
       window.__clarityTheme = true;
@@ -282,7 +282,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     /// tone between 400 and 2,000 Hz lasting 0.15 to 1.5 seconds. Speech never looks like that
     /// (many pitches, always moving). Runs inside the Aircall phone on the call's own audio, so
     /// nothing else on the Mac is recorded or rerouted. Reports each beep to the app.
-    private static let beepListener = """
+    static let beepListener = """
         (function () {
           if (window.__clarityBeep) return; window.__clarityBeep = true;
           function post(m) { try { window.webkit.messageHandlers.clarity.postMessage(m); } catch (e) {} }
@@ -431,7 +431,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               if (ev.track && ev.track.kind === 'audio') {
                 var st = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
                 window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.remote = st;
-                dbg('route', 'saved the other side\'s audio (for the AI to hear)');
+                dbg('route', "saved the other side's audio (for the AI to hear)");
                 ev.track.addEventListener('mute', function () { dbg('rtc', name + ' remote audio muted'); });
                 ev.track.addEventListener('unmute', function () { dbg('rtc', name + ' remote audio unmuted'); });
                 ev.track.addEventListener('ended', function () { dbg('rtc', name + ' remote audio ended'); });
@@ -456,7 +456,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               watchPC(pc, 'openai');
               var their = call.remote.getAudioTracks()[0];
               pc.addTrack(their, call.remote);
-              dbg('route', 'sending the other side\'s audio to OpenAI: ' + trackInfo(their));
+              dbg('route', "sending the other side's audio to OpenAI: " + trackInfo(their));
               pc.ontrack = function (ev) {
                 var t = ev.track;
                 dbg('route', 'OpenAI voice track arrived: ' + trackInfo(t));
@@ -544,7 +544,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     /// headset's mic is never opened: every mic request from Aircall goes to the Mac's built-in
     /// microphone, and the headset stays in its normal high-quality mode, one codec and one sample
     /// rate, for every call. (A Mac with no built-in mic uses the default mic.)
-    private static let builtInMicOnly = """
+    static let builtInMicOnly = """
         (function () {
           var md = navigator.mediaDevices;
           if (!md || !md.getUserMedia || window.__clarityMic) return;
