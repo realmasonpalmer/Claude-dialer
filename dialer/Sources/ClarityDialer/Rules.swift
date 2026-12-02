@@ -98,10 +98,11 @@ enum Rules {
         }.map(\.element)
     }
 
-    /// Who to call first, by stage: 1 = contacted twice (3rd try due), 2 = contacted once
+    /// Who to call first, by stage: 0 = Interested, 1 = contacted twice (3rd try due), 2 = contacted once
     /// (2nd try due), 3 = New (1st try), 4 = contacted three times (last: exit or nurture), 5 = anything else.
     static func stagePriority(_ status: String) -> Int {
         let s = status.lowercased()
+        if s.contains("interested") && !s.contains("not") { return 0 } // warmest: first
         if s.contains("2nd") || s.contains("second") { return 1 }
         if s.contains("1st") || s.contains("first") || s == "contacted" { return 2 }
         if s == "new" || s.hasPrefix("new ") { return 3 }

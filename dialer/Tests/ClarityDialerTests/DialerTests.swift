@@ -645,6 +645,6 @@ final class ContactCadenceTests: XCTestCase {
 
 final class StagePriorityTests: XCTestCase {
     func testOrder() {
-        XCTAssertEqual(["New", "3rd Contact", "1st Contact", "2nd Contact", "Contacted", "Interested"].map(Rules.stagePriority), [3, 4, 2, 1, 2, 5])
+        XCTAssertEqual(["New", "3rd Contact", "1st Contact", "2nd Contact", "Contacted", "Interested"].map(Rules.stagePriority), [3, 4, 2, 1, 2, 0])
     }
 }
