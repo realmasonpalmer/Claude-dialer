@@ -597,6 +597,10 @@ final class CallCoachTests: XCTestCase {
         XCTAssertEqual(p.why, "Agrees, then asks for a time.")
     }
 
+    func testParseKeepsOneLine() {
+        XCTAssertEqual(CallCoach.parse("Ask for the meeting. \"Tuesday at 2?\"\nExtra").say, "Ask for the meeting. \"Tuesday at 2?\"")
+    }
+
     func testParseWhileStreaming() {
         let p = CallCoach.parse("SAY: Totally fair. If I could")
         XCTAssertEqual(p.say, "Totally fair. If I could")

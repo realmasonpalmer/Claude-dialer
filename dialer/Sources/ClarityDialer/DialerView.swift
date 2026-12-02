@@ -302,7 +302,7 @@ private struct CoachCard: View {
         Card(script: true) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Say this", systemImage: "sparkles").font(.headline).foregroundStyle(Brand.teal)
+                    Label("Coach", systemImage: "sparkles").font(.headline).foregroundStyle(Brand.teal)
                     Spacer()
                     if coach.isThinking { ProgressView().controlSize(.small) }
                     Button("Ask again") { session.askCoach() }
@@ -316,7 +316,7 @@ private struct CoachCard: View {
                 case .failed(let why):
                     Text(why).foregroundStyle(.orange)
                 case .thinking where coach.say.isEmpty:
-                    Text("Reading the call…").foregroundStyle(Brand.muted)
+                    Text("Listening…").foregroundStyle(Brand.muted)
                 default:
                     Text(coach.say)
                         .font(.system(size: 22, weight: .semibold))

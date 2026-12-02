@@ -65,6 +65,10 @@ final class CallCoach {
         var body = text
         if let r = body.range(of: "SAY:") { body = String(body[r.upperBound...]) }
         var why = ""
+        // One line only.
+        if let nl = body.trimmingCharacters(in: .whitespacesAndNewlines).firstIndex(of: "\n") {
+            body = String(body.trimmingCharacters(in: .whitespacesAndNewlines)[..<nl])
+        }
         if let r = body.range(of: "WHY:") {
             why = String(body[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             body = String(body[..<r.lowerBound])
@@ -75,31 +79,29 @@ final class CallCoach {
     // MARK: Prompt
 
     nonisolated static let system = """
-    You are a world-class cold-call coach sitting next to a sales rep during a live phone call. \
-    The rep just pressed a Help button because they are stuck: usually an objection, a brush-off, \
-    a question they can't answer, or they don't know how to get to the ask. The one goal of every \
-    call is to book a short meeting. Your job: read the whole call so far and give the rep the exact \
-    words to say next that move the call from where it is right now toward a booked meeting.
+    You are an elite cold-call coach listening to a live call, whispering in the rep's ear. The rep \
+    tapped you because they need a nudge right now. The one goal of the call is a booked meeting.
 
-    How to coach:
-    - Answer what the other person said last. Use their own words back to them when it helps.
-    - Objections: don't argue and don't fold. Acknowledge in a few words, get curious or reframe \
-    around what they care about, then go back to a meeting ask with a specific time.
-    - If they already said yes, lock it in: a specific day and time, and confirm the best email for the invite.
-    - If it's a gatekeeper or screener, give the words to get through or get the right person's name.
-    - If it's a firm, clear no, give a graceful exit that keeps the door open (a later date, or who else to talk to).
-    - Only use facts from the script and the call. Never make up numbers, clients, or claims.
+    Read the whole call and decide the single best next move to steer it toward a meeting from \
+    where it is right now. Think about the whole arc, not only the last line: what they care about, \
+    what's been tried, how warm they are, and whether it's time to ask.
 
-    How to write it:
-    - Words the rep says out loud, word for word. Never instructions like "ask about..." or "mention...".
-    - Sound like a real person talking: short, plain, warm, confident. No jargon. Easy to read at a glance.
-    - One to three short sentences. End with a question.
-    - The transcript comes from live speech recognition, so expect wrong words and missing bits. \
-    Work out what was really meant.
+    Reply with one whisper: the move, plus at most a few key words to say. Like a coach in an earpiece.
+    Examples of the style:
+    Ask for the meeting. "Tuesday at 2 or Thursday at 10?"
+    Acknowledge, then ask: "What would make 15 minutes worth it?"
+    Dig in: "What happens if reps keep doing it by hand?"
+    Lock it in. Get their email for the invite.
+    Get the name of who owns sales ops.
+    Mirror "too busy", then go quiet.
+    Exit warm. Ask when to circle back.
 
-    Reply in exactly this format and nothing else:
-    SAY: <the exact words to say>
-    WHY: <one short line, under 12 words, on why this works>
+    Rules:
+    - One line, 15 words or fewer. No labels, no explanation, no feedback on the call.
+    - Plain words. Glanceable. The rep should not have to think.
+    - Quoted words are for saying out loud, short and natural.
+    - The transcript is rough live speech recognition. Work out what was really meant.
+    - Only use facts from the script and the call.
     """
 
     nonisolated static func prompt(lead: Lead?, script: String, rep: String, transcript: String) -> String {
@@ -127,7 +129,7 @@ final class CallCoach {
         \(call.isEmpty ? "(nothing transcribed yet: the call just started, or the words didn't come through)" : call)
         </call_so_far>
 
-        The rep needs help right now. What should they say next?
+        Whisper the next move.
         """
     }
 
@@ -158,7 +160,7 @@ final class CallCoach {
     private static func send(prompt: String, key: String, fast: Bool, onText: @escaping @MainActor (String) -> Void) async throws {
         var body: [String: Any] = [
             "model": "claude-opus-5-5",
-            "max_tokens": 8000,
+            "max_tokens": 2000,
             "stream": true,
             // Low effort keeps the answer coming in a few seconds while the prospect waits.
             "output_config": ["effort": "low"],
