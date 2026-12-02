@@ -98,6 +98,11 @@ struct LeadBoard: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: open?.id)
+        // The lead window follows the person on screen: a new person in the middle opens their
+        // LinkedIn here too (only while the window is open).
+        .onChange(of: session.lead?.id) { _, _ in
+            if open != nil, let l = session.lead { open = l }
+        }
         // Calendly over the board, with the person on screen's name and email already filled in.
         .overlay {
             if showCalendar, let url = calendlyLink {
