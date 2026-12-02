@@ -1,0 +1,125 @@
+import EventKit
+import Foundation
+import Observation
+
+/// The AI agent: OpenAI's realtime voice talks on the Aircall call, runs the script and can book
+/// a 30 minute meeting on Oliver's calendar (from this Mac's Calendar app). The rep hears it all
+/// and can press Take over at any time.
+@Observable @MainActor
+final class AIAgent {
+    static let shared = AIAgent()
+
+    private(set) var active = false
+    private(set) var status = ""
+    private var lead: Lead?
+
+    nonisolated static let model = "gpt-realtime"
+
+    /// Someone picked up: start talking.
+    func start(lead: Lead?, settings: OutboundSettings, script: String) {
+        guard settings.useAIAgent, !active else { return }
+        guard let key = Keychain.read(.openai) else { status = "Add your OpenAI key in Settings (⌘,)"; return }
+        self.lead = lead
+        active = true
+        status = "Agent starting…"
+        let slots = OliverCalendar.shared.slots.prefix(12).map(\.start)
+        let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: Array(slots))
+        Task {
+            do {
+                let secret = try await Self.clientSecret(key: key, instructions: prompt, voice: settings.agentVoice)
+                if let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") {
+                    fail(err)
+                } else {
+                    status = "Agent on the call"
+                    Log.add("ai", "agent started for \(lead?.name ?? "?")")
+                }
+            } catch { fail(error.localizedDescription) }
+        }
+    }
+
+    /// The rep takes over (or the call ended).
+    func stop() {
+        guard active else { return }
+        active = false
+        status = ""
+        Task { await AircallPhone.shared.stopAgent() }
+        Log.add("ai", "agent stopped")
+    }
+
+    private func fail(_ why: String) {
+        active = false
+        status = "Agent couldn't start. You're on."
+        Log.add("ai", "failed: \(why)")
+        Task { await AircallPhone.shared.stopAgent() }
+    }
+
+    /// The agent called a tool. Returns what to tell it back.
+    func tool(name: String, args: String) -> String {
+        guard name == "book_meeting" else { return "unknown tool" }
+        let json = (try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]) ?? [:]
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd'T'HH:mm"; f.timeZone = .current
+        guard let s = json["start"] as? String, let start = f.date(from: s) else { return "Bad time. Use one of the open times exactly." }
+        let email = (json["email"] as? String) ?? lead?.email ?? ""
+        let r = OliverCalendar.shared.book(start: start, lead: lead, email: email)
+        status = r.hasPrefix("Booked") ? "📅 \(r)" : r
+        Log.add("ai", "book_meeting \(s) \(email): \(r)")
+        return r
+    }
+
+    // MARK: Prompt
+
+    nonisolated static func instructions(settings: OutboundSettings, lead: Lead?, script: String, slots: [Date]) -> String {
+        let body = Merge.fill(settings.agentPrompt.replacingOccurrences(of: "{{Script}}", with: script, options: .caseInsensitive),
+                              lead: lead, rep: settings.repName)
+        let iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        let say = DateFormatter(); say.dateFormat = "EEEE MMM d, h:mm a"
+        let times = slots.isEmpty ? "(none found: offer to have Oliver email times)"
+            : slots.map { "- \(say.string(from: $0)) (start: \(iso.string(from: $0)))" }.joined(separator: "\n")
+        return """
+        \(body)
+
+        Oliver's open 30 minute times (\(TimeZone.current.identifier)):
+        \(times)
+
+        Rules:
+        - You are an AI assistant calling for Clarity. If asked, say so honestly.
+        - Talk like a real person: short, warm, one question at a time. Let them talk.
+        - Offer two of the open times. When they pick one, confirm their email, then call book_meeting.
+        - Only book a time from the list. After booking, read back the day and time, thank them and wrap up.
+        - If they ask to stop calling, apologize and say you'll take them off the list.
+        """
+    }
+
+    // MARK: OpenAI
+
+    nonisolated static func clientSecret(key: String, instructions: String, voice: String) async throws -> String {
+        let tool: [String: Any] = [
+            "type": "function", "name": "book_meeting",
+            "description": "Books a 30 minute meeting with Oliver at one of the open times.",
+            "parameters": [
+                "type": "object",
+                "properties": [
+                    "start": ["type": "string", "description": "The start value from the open times list, like 2026-12-03T10:00"],
+                    "email": ["type": "string", "description": "Their email for the invite"],
+                ],
+                "required": ["start", "email"],
+            ],
+        ]
+        let body: [String: Any] = ["session": [
+            "type": "realtime", "model": model, "instructions": instructions,
+            "audio": ["output": ["voice": voice]], "tools": [tool],
+        ]]
+        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/realtime/client_secrets")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let v = (j["value"] as? String) ?? ((j["client_secret"] as? [String: Any])?["value"] as? String) else {
+            throw NSError(domain: "OpenAI", code: code, userInfo: [NSLocalizedDescriptionKey: "OpenAI \(code): \(String(decoding: data.prefix(300), as: UTF8.self))"])
+        }
+        return v
+    }
+}

@@ -90,6 +90,7 @@ struct OutboundPanel: View {
             check("Auto Dial", $store.settings.autoDial, "Calls the next person by itself after a countdown. ⌘P pauses.")
             check("Call Twice", $store.settings.callTwice, "If they don't pick up, call once more right away.")
             check("Mobile Only", $store.settings.mobileOnly, "Skip anyone with no Mobile in Salesforce.")
+            check("Use AI Agent for Calling", $store.settings.useAIAgent, "When someone picks up, OpenAI's voice agent runs your script on the call. You hear both sides; Take over puts you back on.")
             HStack(spacing: 6) {
                 Image(systemName: "clock").foregroundStyle(.secondary)
                 Picker("", selection: $store.settings.startHour) { ForEach(0..<24) { Text(Self.hour($0)).tag($0) } }

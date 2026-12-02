@@ -565,6 +565,14 @@ private struct ActionBar: View {
             default:
                 EmptyView()
             }
+                if AIAgent.shared.active {
+                    Button { AIAgent.shared.stop() } label: { Label("Take over", systemImage: "person.wave.2") }
+                        .buttonStyle(BrandPrimaryButton(color: Brand.stop)).fixedSize()
+                        .help("The AI agent stops. Your mic is back on the call.")
+                }
+                if !AIAgent.shared.status.isEmpty {
+                    Text(AIAgent.shared.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Button { session.askCoach() } label: {
                     Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me (space bar)", systemImage: "sparkles")
                 }

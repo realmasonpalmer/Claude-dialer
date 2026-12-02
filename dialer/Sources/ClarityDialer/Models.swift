@@ -131,6 +131,17 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     var voicemailDrop = true        // show the Drop voicemail button (Aircall's recorded messages)
     var cadence = Cadence.standard  // the Day 1 / 3 / 5 sequence
     var maxAttemptsPerDay = 2
+    var useAIAgent = false          // OpenAI's voice agent talks once someone picks up
+    /// What the agent is told. {{Script}} = the script on screen; merge fields work.
+    var agentPrompt = OutboundSettings.defaultAgentPrompt
+    var agentVoice = "marin"
+
+    static let defaultAgentPrompt = """
+    You are calling {{FirstName}} at {{Company}} on behalf of {{Rep}} at Clarity Consulting. \
+    Follow this call script, in your own natural words. The goal is a short meeting.
+
+    {{Script}}
+    """
 
     init() {}
 
@@ -152,6 +163,9 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         voicemailDrop = v(.voicemailDrop, d.voicemailDrop)
         cadence = v(.cadence, d.cadence)
         maxAttemptsPerDay = v(.maxAttemptsPerDay, d.maxAttemptsPerDay)
+        useAIAgent = v(.useAIAgent, d.useAIAgent)
+        agentPrompt = v(.agentPrompt, d.agentPrompt)
+        agentVoice = v(.agentVoice, d.agentVoice)
     }
 }
 

@@ -24,6 +24,8 @@ private struct ConnectionsTab: View {
     @State private var acStatus = ""
     @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
     @State private var anthropicKey = Keychain.read(.anthropic) ?? ""
+    @State private var openaiKey = Keychain.read(.openai) ?? ""
+    @State private var openaiStatus = ""
     @State private var claudeStatus = CallReview.hasKey ? "Saved" : "Off"
 
     var body: some View {
@@ -100,6 +102,18 @@ private struct ConnectionsTab: View {
                 }
             } header: { Text("Booking calendar") } footer: {
                 Text("Opens from the calendar button on the board, with the person's name and email filled in.")
+            }
+            Section {
+                SecureField("OpenAI API key", text: $openaiKey)
+                HStack {
+                    Button("Save") { Keychain.save(openaiKey.trimmed.isEmpty ? nil : openaiKey.trimmed, for: .openai); openaiStatus = openaiKey.trimmed.isEmpty ? "Off" : "Saved" }
+                    Text(openaiStatus).font(.caption).foregroundStyle(.secondary)
+                }
+                TextEditor(text: $store.settings.agentPrompt).font(.body).frame(minHeight: 120)
+                TextField("Voice", text: $store.settings.agentVoice)
+            } header: { Text("AI agent (OpenAI)") } footer: {
+                Text("Turn it on in Outbound Settings. {{Script}} is the script on screen. {{FirstName}}, {{Company}} and other merge fields work. It books from Oliver's open times.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 SecureField("Anthropic API key", text: $anthropicKey)

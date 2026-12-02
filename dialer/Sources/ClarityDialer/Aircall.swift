@@ -258,6 +258,12 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             if let b64 = body["b64"] as? String, let data = Data(base64Encoded: b64) { LiveTranscript.shared.feed(data, from: .rep) }
         case "audio":
             Log.add("beep", (body["text"] as? String) ?? "")
+        case "ai":
+            Log.add("ai", (body["text"] as? String) ?? "")
+        case "aiTool":
+            let out = AIAgent.shared.tool(name: (body["name"] as? String) ?? "", args: (body["args"] as? String) ?? "{}")
+            let id = (body["id"] as? String) ?? ""
+            Task { _ = try? await webView.callAsyncJavaScript("window.__clarityAI.reply(i, o);", arguments: ["i": id, "o": out], contentWorld: .page) }
         default: break
         }
     }
@@ -353,12 +359,68 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             var add = pc.addTrack;
             pc.addTrack = function (track) {
               try { if (track && track.kind === 'audio') watchRep(new MediaStream([track])); } catch (e) {}
-              return add.apply(pc, arguments);
+              var sender = add.apply(pc, arguments);
+              // Kept for the AI agent: its voice replaces this track while it talks.
+              try { if (track && track.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = sender; window.__clarityCall.mic = track; } } catch (e) {}
+              return sender;
             };
             pc.addEventListener('track', function (ev) {
-              if (ev.track && ev.track.kind === 'audio') listen(ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]));
+              if (ev.track && ev.track.kind === 'audio') {
+                var st = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+                window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.remote = st;
+                listen(st);
+              }
             });
             return pc;
+          };
+          // The AI agent: OpenAI's realtime voice joins the call. The prospect's audio goes to it;
+          // its voice goes out on the call in place of the mic, and plays in the rep's ears too.
+          window.__clarityAI = {
+            pc: null, audio: null,
+            start: function (key, url) {
+              var call = window.__clarityCall || {};
+              if (!call.sender || !call.remote) return Promise.resolve('no call audio yet');
+              var self = this; self.stop();
+              var pc = new Orig();
+              self.pc = pc;
+              pc.addTrack(call.remote.getAudioTracks()[0], call.remote);
+              pc.ontrack = function (ev) {
+                var t = ev.track;
+                call.sender.replaceTrack(t);
+                var a = new Audio(); a.autoplay = true; a.srcObject = new MediaStream([t]); self.audio = a;
+                post({ kind: 'ai', text: 'agent talking on the call' });
+              };
+              var dc = pc.createDataChannel('oai-events'); self.dc = dc;
+              dc.onopen = function () { dc.send(JSON.stringify({ type: 'response.create' })); };
+              dc.onmessage = function (e) {
+                try {
+                  var m = JSON.parse(e.data);
+                  if (m.type === 'error') post({ kind: 'ai', text: 'agent error: ' + JSON.stringify(m.error) });
+                  if (m.type === 'response.function_call_arguments.done') post({ kind: 'aiTool', name: m.name, id: m.call_id, args: m.arguments });
+                } catch (x) {}
+              };
+              return pc.createOffer().then(function (o) { return pc.setLocalDescription(o).then(function () { return o; }); })
+                .then(function (o) {
+                  return fetch(url, { method: 'POST', body: o.sdp, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/sdp' } });
+                })
+                .then(function (r) { return r.text().then(function (t) { if (!r.ok) throw new Error(r.status + ' ' + t.slice(0, 200)); return t; }); })
+                .then(function (sdp) { return pc.setRemoteDescription({ type: 'answer', sdp: sdp }); })
+                .then(function () { return 'ok'; }, function (e) { self.stop(); return 'failed: ' + e; });
+            },
+            reply: function (id, out) {
+              if (!this.dc) return;
+              this.dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: id, output: out } }));
+              this.dc.send(JSON.stringify({ type: 'response.create' }));
+            },
+            // The rep takes over: their mic goes back on the call, the agent hangs up.
+            stop: function () {
+              var call = window.__clarityCall || {};
+              try { if (call.sender && call.mic) call.sender.replaceTrack(call.mic); } catch (e) {}
+              try { if (this.pc) this.pc.close(); } catch (e) {}
+              try { if (this.audio) { this.audio.srcObject = null; } } catch (e) {}
+              this.pc = null; this.audio = null;
+              return 'stopped';
+            }
           };
           Hooked.prototype = Orig.prototype;
           for (var k in Orig) { try { Hooked[k] = Orig[k]; } catch (e) {} }
@@ -497,6 +559,18 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     }
 
     /// Clicks Aircall's red Hang up button. True if it found one.
+    /// Starts the AI agent on the current call (key: a short-lived OpenAI key). nil = it's talking.
+    func startAgent(key: String, url: String) async -> String? {
+        let js = "return await window.__clarityAI.start(k, u);"
+        let r = try? await webView.callAsyncJavaScript(js, arguments: ["k": key, "u": url], contentWorld: .page) as? String
+        return r == "ok" ? nil : (r ?? "the phone didn't answer")
+    }
+
+    /// The rep takes over: mic back on the call, agent off.
+    func stopAgent() async {
+        _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.stop() : 'none';", arguments: [:], contentWorld: .page)
+    }
+
     func hangUp() async -> Bool { await click(#"/hang[ _-]?up|end[ _-]?call|end the call/"#, avoid: "/^$/") }
 
     /// Drops the recorded voicemail called `name` (Aircall's arrow next to the drop button lists

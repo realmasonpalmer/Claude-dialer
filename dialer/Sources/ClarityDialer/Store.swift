@@ -127,7 +127,7 @@ final class Store {
 
 /// API keys and sign-in tokens, in the macOS Keychain (one item, so macOS asks at most once).
 enum Keychain {
-    enum Key: String { case aircallID, aircallToken, sfClientID, sfAccess, sfRefresh, sfInstance, anthropic }
+    enum Key: String { case aircallID, aircallToken, sfClientID, sfAccess, sfRefresh, sfInstance, anthropic, openai }
 
     private static let service = "io.clarityconsulting.dialer"
     private static let account = "keys"
@@ -173,7 +173,7 @@ enum Keychain {
             var oldItem: CFTypeRef?
             if SecItemCopyMatching(old as CFDictionary, &oldItem) == errSecSuccess,
                let data = oldItem as? Data, let keys = try? JSONDecoder().decode([String: String].self, from: data) {
-                let wanted: Set<String> = ["aircallID", "aircallToken", "sfClientID", "sfAccess", "sfRefresh", "sfInstance", "anthropic"]
+                let wanted: Set<String> = ["aircallID", "aircallToken", "sfClientID", "sfAccess", "sfRefresh", "sfInstance", "anthropic", "openai"]
                 a = keys.filter { wanted.contains($0.key) }
                 if let copied = try? JSONEncoder().encode(a) {
                     var add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,

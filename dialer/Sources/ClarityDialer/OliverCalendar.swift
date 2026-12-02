@@ -4,7 +4,7 @@ import Observation
 
 /// Oliver's open meeting times, read from the calendars on this Mac (Calendar app: his calendar
 /// shared with or subscribed by the rep). Busy events block time; "free" and all-day events don't.
-/// Read-only: nothing is created or changed.
+/// The AI agent can book a meeting (`book`); nothing else is changed.
 @Observable @MainActor
 final class OliverCalendar {
     static let shared = OliverCalendar()
@@ -80,5 +80,23 @@ final class OliverCalendar {
         }
         slots = out
         status = out.isEmpty ? "No open times in the next 5 working days" : ""
+    }
+
+    /// Puts a 30 minute meeting on Oliver's calendar (or this Mac's default calendar if his is read-only).
+    func book(start: Date, lead: Lead?, email: String) -> String {
+        guard slots.contains(where: { $0.start == start }) else { return "That time isn't open. Offer another." }
+        let ids = chosenIDs
+        let his = store.calendars(for: .event).filter { ids.isEmpty ? $0.title.localizedCaseInsensitiveContains("oliver") : ids.contains($0.calendarIdentifier) }
+        guard let cal = his.first(where: \.allowsContentModifications) ?? store.defaultCalendarForNewEvents else { return "No calendar to write to." }
+        let e = EKEvent(eventStore: store)
+        e.calendar = cal
+        e.startDate = start
+        e.endDate = start.addingTimeInterval(Double(minutes * 60))
+        e.title = "Clarity intro: \(lead?.name ?? "Prospect")\(lead.map { $0.company.isEmpty ? "" : " (\($0.company))" } ?? "")"
+        e.notes = "Booked by the AI agent.\nEmail: \(email)\nPhone: \(lead?.phone ?? "")\nSend the invite to \(email)."
+        do { try store.save(e, span: .thisEvent) } catch { return "Couldn't save: \(error.localizedDescription)" }
+        refresh()
+        let f = DateFormatter(); f.dateFormat = "EEE MMM d, h:mm a"
+        return "Booked \(f.string(from: start)) on \(cal.title). Send the invite to \(email)."
     }
 }

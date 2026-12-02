@@ -262,7 +262,10 @@ final class Session {
             a.aircallCallID = c.id
             a.answeredAt = c.answeredAt
             attempt = a
-            if c.answeredAt != nil, state == .dialing { state = .live }
+            if c.answeredAt != nil, state == .dialing {
+                state = .live
+                if isLive { AIAgent.shared.start(lead: lead, settings: settings, script: store.script?.render(for: lead, rep: settings.repName) ?? "") }
+            }
             if c.isOver {
                 a.endedAt = c.endedAt ?? Date()
                 a.needsSync = true
@@ -283,6 +286,7 @@ final class Session {
         if let id = attempt?.aircallCallID { finishedCallIDs.insert(id) }
         vmTask?.cancel(); vmTask = nil
         ScreenerListener.shared.end()
+        AIAgent.shared.stop()
         if isLive { LiveTranscript.shared.stop() }
         Log.add("call", "call ended: answered=\(answered) heard=\"\(heardText.suffix(80))\" voicemail=\(vmAt != nil) dropped=\(voicemailDropped) screener=\(screened) phoneMenu=\(phoneTree) badNumber=\(badNumber) youSpoke=\(repSpoke)")
         if badNumber { return log(.badNumber) }
