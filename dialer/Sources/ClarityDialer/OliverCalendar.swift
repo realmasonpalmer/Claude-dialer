@@ -42,7 +42,50 @@ final class OliverCalendar {
         }
     }
 
+    /// Calendly first (his real rules: buffers, hours, every calendar he connected). Mac Calendar if that fails.
     func refresh() {
+        let link = CalendlyBooker.shared.eventURL
+        guard !link.isEmpty else { return refreshFromMac() }
+        Task {
+            do {
+                let times = try await Self.calendlyTimes(link)
+                slots = times.map { Slot(start: $0) }
+                status = times.isEmpty ? "No open Calendly times this week" : ""
+                Log.add("calendar", "Calendly: \(times.count) open times")
+            } catch {
+                Log.add("calendar", "Calendly times failed (\(error.localizedDescription)): using the Mac Calendar")
+                refreshFromMac()
+            }
+        }
+    }
+
+    /// Reads open times the way Calendly's own booking page does. Not an official API: may change.
+    nonisolated static func calendlyTimes(_ link: String) async throws -> [Date] {
+        guard let u = URL(string: link), u.pathComponents.count >= 3 else { throw URLError(.badURL) }
+        let profile = u.pathComponents[1], slug = u.pathComponents[2]
+        func get(_ s: String) async throws -> [String: Any] {
+            let (d, r) = try await URLSession.shared.data(from: URL(string: s)!)
+            guard (r as? HTTPURLResponse)?.statusCode == 200, let j = try JSONSerialization.jsonObject(with: d) as? [String: Any] else { throw URLError(.badServerResponse) }
+            return j
+        }
+        let lookup = try await get("https://calendly.com/api/booking/event_types/lookup?event_type_slug=\(slug)&profile_slug=\(profile)")
+        guard let uuid = lookup["uuid"] as? String else { throw URLError(.cannotParseResponse) }
+        let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyy-MM-dd"
+        let from = day.string(from: Date()), to = day.string(from: Date().addingTimeInterval(9 * 86400))
+        let tz = TimeZone.current.identifier.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "UTC"
+        let range = try await get("https://calendly.com/api/booking/event_types/\(uuid)/calendar/range?timezone=\(tz)&diagnostics=false&range_start=\(from)&range_end=\(to)")
+        let iso = ISO8601DateFormatter()
+        let isoFrac = ISO8601DateFormatter(); isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var out: [Date] = []
+        for d in (range["days"] as? [[String: Any]]) ?? [] {
+            for spot in (d["spots"] as? [[String: Any]]) ?? [] where (spot["status"] as? String ?? "available") == "available" {
+                if let t = spot["start_time"] as? String, let date = iso.date(from: t) ?? isoFrac.date(from: t) { out.append(date) }
+            }
+        }
+        return out.sorted()
+    }
+
+    private func refreshFromMac() {
         let all = store.calendars(for: .event)
         calendars = all.map { ($0.calendarIdentifier, $0.title, $0.source.title) }.sorted { $0.title < $1.title }
         let ids = chosenIDs
@@ -52,11 +95,12 @@ final class OliverCalendar {
             status = "Pick Oliver's calendar in Settings (⌘,)"
             return
         }
+        Log.add("calendar", "Mac Calendar: reading \(his.map { "\($0.title) (\($0.source.title))" }.joined(separator: ", "))")
         let cal = Calendar.current
         let now = Date()
         let end = cal.date(byAdding: .day, value: 8, to: cal.startOfDay(for: now))!
         let busy = store.events(matching: store.predicateForEvents(withStart: now, end: end, calendars: his))
-            .filter { !$0.isAllDay && $0.availability != .free && $0.status != .canceled }
+            .filter { !$0.isAllDay && $0.status != .canceled }
             .map { DateInterval(start: $0.startDate, end: $0.endDate) }
         var out: [Slot] = []
         var day = cal.startOfDay(for: now)
