@@ -60,7 +60,8 @@ struct DialerView: View {
                     Label(showCalendar ? "Back to phone" : "Book meeting", systemImage: showCalendar ? "phone.fill" : "calendar")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(BrandPrimaryButton(color: showCalendar ? Brand.quiet : Brand.go))
+                // Always visible; green while someone's on the line (the moment to book).
+                .buttonStyle(BrandPrimaryButton(color: !showCalendar && session.state == .live ? Brand.go : Brand.quiet))
                 .padding(10)
                 Divider()
             // Breathing covers only the Aircall panel, so the lead and script stay in view.
