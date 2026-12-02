@@ -59,8 +59,8 @@ struct LeadBoard: View {
                 Text("Board").font(.headline)
                 Text("\(calledToday) called today").font(.caption.monospacedDigit()).foregroundStyle(Brand.teal)
                 Spacer()
-                Button { showCalendar.toggle() } label: { Image(systemName: "calendar") }
-                    .buttonStyle(.borderless)
+                Button { showCalendar.toggle() } label: { Label("Book meeting", systemImage: "calendar") }
+                    .buttonStyle(BrandQuietButton())
                     .help("Oliver's calendar (Calendly), filled in with the person on screen")
                 options
             }
@@ -175,8 +175,8 @@ struct LeadBoard: View {
                     }))
                 }
             }
-        } label: { Image(systemName: "slider.horizontal.3") }
-        .menuStyle(.borderlessButton).fixedSize()
+        } label: { Label("Show / hide", systemImage: "slider.horizontal.3") }
+        .menuStyle(.button).buttonStyle(BrandQuietButton()).fixedSize()
         .help("Choose which columns and card fields show")
     }
 
