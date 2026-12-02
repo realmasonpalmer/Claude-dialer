@@ -669,7 +669,7 @@ final class Session {
            ![.doNotCall, .noNumber].contains(skipped[k].reason) {
             let s = skipped.remove(at: k)
             queue.insert(s.lead, at: min(index, queue.count))
-            message = "\(s.lead.name) was skipped (\(s.reason.label)). Picked anyway."
+            Log.add("board", "\(s.lead.name) picked from the board (list had skipped them: \(s.reason.label))")
         }
         guard let i = queue.firstIndex(where: { $0.id == leadID }) else {
             if let s = skipped.first(where: { $0.id == leadID }) { message = "\(s.lead.name) can't be called: \(s.reason.label)." }
