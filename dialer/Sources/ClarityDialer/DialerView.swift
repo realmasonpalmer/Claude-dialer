@@ -499,13 +499,6 @@ private struct ActionBar: View {
                 Button(role: .destructive) { session.hangUp() } label: { Label("Hang up", systemImage: "phone.down.fill") }
                     .keyboardShortcut(".", modifiers: .command)
                     .buttonStyle(BrandPrimaryButton(color: Brand.stop))
-                Button { session.askCoach() } label: {
-                    Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me (space)", systemImage: "sparkles")
-                }
-                .buttonStyle(BrandPrimaryButton(color: Brand.blue))
-                .keyboardShortcut("j", modifiers: .command)
-                .disabled(CallCoach.shared.isThinking)
-                .help("Spacebar (or ⌘J). Opus reads the whole call so far and tells you what to say next to get the meeting.")
                 if store.settings.voicemailDrop, let vm = session.currentStep?.voicemail {
                     Button { session.dropVoicemail() } label: {
                         Label(session.attempt?.voicemailDropped == true ? "\(vm) dropped" : "Drop \(vm)", systemImage: "recordingtape")
@@ -518,6 +511,13 @@ private struct ActionBar: View {
             default:
                 EmptyView()
             }
+                Button { session.askCoach() } label: {
+                    Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me (space)", systemImage: "sparkles")
+                }
+                .buttonStyle(BrandPrimaryButton(color: Brand.blue))
+                .keyboardShortcut("j", modifiers: .command)
+                .disabled(CallCoach.shared.isThinking || !isCall)
+                .help("Spacebar (or ⌘J). Opus reads the whole call so far and tells you what to say next to get the meeting.")
                 Button { breathing = breathing == nil ? .relaxing : nil } label: {
                     Label("Breathe", systemImage: "wind")
                 }
