@@ -331,7 +331,7 @@ struct LeadModal: View {
             HStack {
                 Button { session.jump(to: lead.id); dismiss() } label: { Label("Call next", systemImage: "phone.fill") }
                     .buttonStyle(BrandPrimaryButton())
-                    .disabled(!session.queue.contains { $0.id == lead.id } || session.state == .live || session.state == .dialing)
+                    .disabled(session.state == .live || session.state == .dialing)
                 if let url = Salesforce.recordURL(lead.id) {
                     Button { NSWorkspace.shared.open(url) } label: { Label("Salesforce", systemImage: "arrow.up.right.square") }
                         .buttonStyle(BrandQuietButton())

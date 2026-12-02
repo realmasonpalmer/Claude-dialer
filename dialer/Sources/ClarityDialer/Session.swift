@@ -662,7 +662,19 @@ final class Session {
 
     /// Jump to someone on the list (clicking their card on the board). Only between calls.
     func jump(to leadID: String) {
-        guard let i = queue.firstIndex(where: { $0.id == leadID }), [.ready, .finished].contains(state) || isCountdown else { return }
+        guard [.ready, .finished].contains(state) || isCountdown else { return }
+        // Someone the list skipped (not due yet, outside their hours, already called...): clicking
+        // them on the board puts them back on the list, on screen now. Never Do Not Call or no number.
+        if !queue.contains(where: { $0.id == leadID }), let k = skipped.firstIndex(where: { $0.id == leadID }),
+           ![.doNotCall, .noNumber].contains(skipped[k].reason) {
+            let s = skipped.remove(at: k)
+            queue.insert(s.lead, at: min(index, queue.count))
+            message = "\(s.lead.name) was skipped (\(s.reason.label)). Picked anyway."
+        }
+        guard let i = queue.firstIndex(where: { $0.id == leadID }) else {
+            if let s = skipped.first(where: { $0.id == leadID }) { message = "\(s.lead.name) can't be called: \(s.reason.label)." }
+            return
+        }
         pendingRedial = false
         index = i
         go(.ready)
