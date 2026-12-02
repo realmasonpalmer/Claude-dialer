@@ -392,22 +392,35 @@ private struct ScriptCard: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Menu {
-                ForEach(store.scripts) { s in
-                    Button(s.name) { store.selectedScriptID = s.id }
+            // One tab per saved script: click to swap. Right-click a tab to delete it.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(store.scripts) { sc in
+                        let on = sc.id == store.script?.id
+                        Button { store.selectedScriptID = sc.id; editing = false } label: {
+                            Text(sc.name).font(.callout.weight(on ? .semibold : .regular)).lineLimit(1)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .foregroundStyle(on ? Brand.text : Brand.subtext)
+                                .background(on ? Brand.blue : Brand.quiet, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Delete \"\(sc.name)\"", role: .destructive) {
+                                store.scripts.removeAll { $0.id == sc.id }
+                            }
+                            .disabled(store.scripts.count < 2)
+                        }
+                    }
+                    Button {
+                        var sc = Script(name: "Script \(store.scripts.count + 1)", body: "")
+                        sc.updatedAt = Date()
+                        store.scripts.append(sc)
+                        store.selectedScriptID = sc.id
+                        startEditing()
+                    } label: { Label("New", systemImage: "plus") }
+                        .buttonStyle(BrandQuietButton())
                 }
-                Divider()
-                Button("New script") {
-                    var s = Script(name: "New script", body: "")
-                    s.updatedAt = Date()
-                    store.scripts.append(s)
-                    store.selectedScriptID = s.id
-                    startEditing()
-                }
-            } label: {
-                Text(store.script?.name.uppercased() ?? "SCRIPT").font(.caption.weight(.semibold))
             }
-            .menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary)
             if store.script?.needsPublish == true {
                 Label("Sharing…", systemImage: "icloud.and.arrow.up").font(.caption).foregroundStyle(.orange)
                     .help(sync.status)
