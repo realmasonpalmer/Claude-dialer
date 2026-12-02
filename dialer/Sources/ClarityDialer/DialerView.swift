@@ -14,7 +14,7 @@ struct DialerView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                TopBar(lists: lists, listError: listError, reloadLists: loadLists, breathing: $breathing)
+                TopBar(lists: lists, listError: listError, reloadLists: loadLists)
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -36,7 +36,7 @@ struct DialerView: View {
                 OutboundPanel()
                     .background(Brand.navy)
                 Divider()
-                ActionBar()
+                ActionBar(breathing: $breathing)
                     .padding(.horizontal, 20).padding(.vertical, 14)
                     .background(Brand.navy)
             }
@@ -95,7 +95,6 @@ private struct TopBar: View {
     let lists: [Salesforce.ListView]
     let listError: String?
     let reloadLists: () async -> Void
-    @Binding var breathing: BreathingTechnique?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -117,11 +116,6 @@ private struct TopBar: View {
                     .buttonStyle(.borderless).help("Reload list")
             }
             if let listError { Text(listError).font(.caption).foregroundStyle(.orange).lineLimit(1) }
-            Button { breathing = breathing == nil ? .relaxing : nil } label: {
-                Label("Breathe", systemImage: "wind")
-            }
-            .buttonStyle(BrandQuietButton()).fixedSize()
-            .help("Breathing exercise over the phone panel. Arrows beside the circle switch 4-7-8 and box.")
             Spacer(minLength: 8)
             // Narrow window: drop words before anything wraps. Every variant is one line.
             ViewThatFits(in: .horizontal) {
@@ -471,6 +465,7 @@ private struct Empty: View {
 private struct ActionBar: View {
     @Environment(Store.self) private var store
     @Environment(Session.self) private var session
+    @Binding var breathing: BreathingTechnique?
 
     /// Auto-dialing is on and running (not stopped by the rep).
     private var running: Bool { store.settings.autoDial && !session.paused && session.state != .ready }
@@ -523,6 +518,11 @@ private struct ActionBar: View {
             default:
                 EmptyView()
             }
+                Button { breathing = breathing == nil ? .relaxing : nil } label: {
+                    Label("Breathe", systemImage: "wind")
+                }
+                .buttonStyle(BrandQuietButton()).fixedSize()
+                .help("Breathing exercise over the phone panel. Arrows beside the circle switch 4-7-8 and box.")
             Spacer()
         }
     }
