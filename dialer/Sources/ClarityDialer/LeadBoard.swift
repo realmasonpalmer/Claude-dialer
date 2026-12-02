@@ -74,9 +74,10 @@ struct LeadBoard: View {
                         .padding(10)
                     }
                     .scrollPosition(id: $scrolled, anchor: .leading)
-                    .onChange(of: session.lead?.id) { _, id in
-                        if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
-                    }
+                    // Show the column (and card) of the person being called, not just the leftmost column.
+                    .onAppear { follow(proxy) }
+                    .onChange(of: session.lead?.id) { _, _ in follow(proxy) }
+                    .onChange(of: session.lead?.status) { _, _ in follow(proxy) }
                     // While dragging a card, hold it over the left or right edge to scroll the board.
                     .overlay(alignment: .leading) { edge(-1) }
                     .overlay(alignment: .trailing) { edge(1) }
@@ -97,6 +98,16 @@ struct LeadBoard: View {
         // LinkedIn here too (only while the window is open).
         .onChange(of: session.lead?.id) { _, _ in
             if open != nil, let l = session.lead { open = l }
+        }
+    }
+
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard let l = session.lead else { return }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                if visible.contains(l.status) { scrolled = l.status }
+                proxy.scrollTo(l.id, anchor: .center)
+            }
         }
     }
 
