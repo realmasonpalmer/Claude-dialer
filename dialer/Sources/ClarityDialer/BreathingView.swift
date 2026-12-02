@@ -126,91 +126,68 @@ struct BreathingView: View {
         let (phase, remaining) = current
         let full = shown ? phase.fullness : 0.4
         let secs = Int(elapsed)
+        // A lower third: one band across the middle pane, above Outbound Settings, so the phone
+        // and the voicemail controls stay usable.
         ZStack {
             Brand.navy
 
             // Background fill: rises while breathing in, drains while breathing out.
             GeometryReader { g in
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    LinearGradient(colors: [phase.color.opacity(0.35), phase.color.opacity(0.03)], startPoint: .bottom, endPoint: .top)
-                        .frame(height: g.size.height * (full - 0.4) / 0.6)
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [phase.color.opacity(0.3), phase.color.opacity(0.03)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * (full - 0.4) / 0.6)
                         .animation(movement, value: full)
                         .animation(reduceMotion ? nil : .easeInOut(duration: 1), value: phase.kind)
+                    Spacer(minLength: 0)
                 }
             }
 
-            VStack(spacing: 0) {
-                Text("CLARITY").font(.caption.weight(.bold)).tracking(3).foregroundStyle(Brand.teal)
-                Text(technique.title).font(.system(size: 24, weight: .semibold)).tracking(-0.5)
-                    .foregroundStyle(Brand.text).padding(.top, 6)
-                Text(technique.subtitle).font(.callout).foregroundStyle(Brand.subtext).padding(.top, 6)
-
-                // The circle: 40% of the stage, growing to 90%.
+            HStack(spacing: 16) {
+                chevron("chevron.left", step: -1)
+                // The circle: grows while breathing in, shrinks while breathing out.
                 ZStack {
                     Circle().stroke(Brand.edge, lineWidth: 1)
                     Circle()
                         .fill(LinearGradient(colors: [phase.color.opacity(0.9), phase.secondary.opacity(0.7)],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .shadow(color: phase.color.opacity(0.5), radius: 24)
-                        .frame(width: full * 180, height: full * 180)
+                        .shadow(color: phase.color.opacity(0.5), radius: 16)
+                        .frame(width: full * 120, height: full * 120)
                         .animation(movement, value: full)
                         .animation(reduceMotion ? nil : .easeInOut(duration: 1), value: phase.kind)
-                    Image(systemName: "wind").font(.system(size: 26, weight: .light)).foregroundStyle(Brand.text)
+                    Image(systemName: "wind").font(.system(size: 20, weight: .light)).foregroundStyle(Brand.text)
                 }
-                .frame(width: 180, height: 180)
-                // Chevrons on either side of the circle, fixed in place: switch exercises.
-                .overlay {
-                    HStack {
-                        chevron("chevron.left", step: -1)
-                        Spacer()
-                        chevron("chevron.right", step: 1)
+                .frame(width: 120, height: 120)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(technique.title.uppercased()).font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(Brand.teal)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(phase.label)
+                            .font(.system(size: 26, weight: .semibold))
+                            .foregroundStyle(Brand.text)
+                            .id(phase.label + "\(phase.kind)")
+                            .transition(.opacity)
+                        Text("\(remaining)s").font(.title3.monospacedDigit()).foregroundStyle(Brand.subtext)
                     }
-                    .frame(width: 180 + 2 * 52)
+                    Text(phase.instruction).font(.callout).foregroundStyle(Brand.subtext)
+                    Text(technique.subtitle).font(.caption).foregroundStyle(Brand.muted)
                 }
-                .padding(.vertical, 28)
-
-                Text(finished ? "Session complete" : phase.label)
-                    .font(.system(size: 28, weight: .semibold)).tracking(-0.5)
-                    .foregroundStyle(Brand.text)
-                    .id(finished ? "done" : phase.label + "\(phase.kind)")
-                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 10)))
-                Text(finished ? "Well done" : "\(remaining)s")
-                    .font(.title3.monospacedDigit()).foregroundStyle(Brand.text)
-                    .padding(.horizontal, 14).padding(.vertical, 5)
-                    .background(phase.color.opacity(0.25), in: Capsule())
-                    .overlay(Capsule().stroke(phase.color.opacity(0.6), lineWidth: 1))
-                    .padding(.top, 10)
-                Text(finished ? "Take a moment to notice how you feel." : phase.instruction)
-                    .font(.callout).foregroundStyle(Brand.subtext).multilineTextAlignment(.center).padding(.top, 14)
-
-                VStack(spacing: 10) {
-                    Label("\(secs / 60):\(String(format: "%02d", secs % 60))", systemImage: "timer")
-                        .font(.title3.monospacedDigit()).foregroundStyle(Brand.subtext)
-                    if finished {
-                        Button("Start again") { shown = false; startedAt = Date(); elapsed = 0; DispatchQueue.main.async { shown = true } }
-                            .buttonStyle(BrandPrimaryButton())
-                    }
-                    Text("Breathe comfortably. Stop if you feel dizzy or uncomfortable.")
-                        .font(.caption2).foregroundStyle(Brand.muted).multilineTextAlignment(.center).padding(.top, 6)
+                Spacer(minLength: 8)
+                Label("\(secs / 60):\(String(format: "%02d", secs % 60))", systemImage: "timer")
+                    .font(.title3.monospacedDigit()).foregroundStyle(Brand.subtext)
+                chevron("chevron.right", step: 1)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Brand.subtext)
+                        .frame(width: 30, height: 30).background(Brand.quiet, in: Circle())
+                        .overlay(Circle().stroke(Brand.controlEdge, lineWidth: 1))
                 }
-                .frame(maxWidth: 280)
-                .padding(.top, 22)
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close (Esc)")
             }
-            .padding(.horizontal, 20)
-
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Brand.subtext)
-                    .frame(width: 34, height: 34).background(Brand.quiet, in: Circle())
-                    .overlay(Circle().stroke(Brand.controlEdge, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .help("Close (Esc)")
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(12)
+            .padding(.horizontal, 16)
         }
-        .overlay(alignment: .top) { Rectangle().fill(Brand.teal).frame(height: 3) }
+        .frame(height: 150)
+        .overlay(alignment: .top) { Rectangle().fill(Brand.teal).frame(height: 2) }
         .clipped()
         .environment(\.colorScheme, .dark)
         .onAppear { DispatchQueue.main.async { shown = true } }

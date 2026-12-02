@@ -45,6 +45,13 @@ struct DialerView: View {
                     }
                     .padding(20)
                 }
+                // Breathing: a lower third above Outbound Settings; voicemail and the phone stay usable.
+                if let t = breathing {
+                    Divider()
+                    BreathingView(technique: t, close: { breathing = nil }, switchTo: { breathing = $0 })
+                        .id(t)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 Divider()
                 OutboundPanel()
                     .background(Brand.navy)
@@ -54,8 +61,10 @@ struct DialerView: View {
                     .background(Brand.navy)
             }
             .frame(maxWidth: .infinity)
+            .animation(.easeInOut(duration: 0.3), value: breathing)
             Divider()
             VStack(spacing: 0) {
+                VoicemailDayBanner()
                 Button { showCalendar.toggle() } label: {
                     Label(showCalendar ? "Back to phone" : "Book meeting", systemImage: showCalendar ? "phone.fill" : "calendar")
                         .frame(maxWidth: .infinity)
@@ -64,7 +73,6 @@ struct DialerView: View {
                 .buttonStyle(BrandPrimaryButton(color: !showCalendar && session.state == .live ? Brand.go : Brand.quiet))
                 .padding(10)
                 Divider()
-            // Breathing covers only the Aircall panel, so the lead and script stay in view.
             AircallPhoneView()
                 .overlay {
                     // Calendly over the phone, with the person on screen's name and email filled in.
@@ -72,14 +80,6 @@ struct DialerView: View {
                         WebPage(url: url).id(url).transition(.opacity)
                     }
                 }
-                .overlay {
-                    if let t = breathing {
-                        BreathingView(technique: t, close: { breathing = nil }, switchTo: { breathing = $0 })
-                            .id(t)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(.easeInOut(duration: 0.25), value: breathing)
                 .animation(.easeInOut(duration: 0.2), value: showCalendar)
             }
             .frame(width: right)
@@ -662,5 +662,27 @@ struct ListPicker: View {
                     .buttonStyle(.borderless).help("Reload list")
             }
         }
+    }
+}
+
+/// Top of the phone pane: is today a voicemail day for the person on screen? So if the
+/// automatic drop misses, you know whether to drop one yourself.
+struct VoicemailDayBanner: View {
+    @Environment(Session.self) private var session
+    var body: some View {
+        let vm = session.lead == nil ? nil : session.currentStep?.voicemail
+        let dropped = session.attempt?.voicemailDropped == true
+        HStack(spacing: 8) {
+            Image(systemName: vm == nil ? "voicemail" : dropped ? "checkmark.circle.fill" : "recordingtape")
+            Text(session.lead == nil ? "Voicemail: pick a list"
+                 : vm.map { dropped ? "Voicemail dropped: \($0)" : "Voicemail day: drop \($0)" } ?? "No voicemail today")
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .font(.callout.weight(.semibold))
+        .foregroundStyle(vm == nil ? Brand.muted : Brand.text)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(vm == nil ? Brand.card : (dropped ? Brand.go : Brand.blue).opacity(0.85))
     }
 }
