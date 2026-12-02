@@ -123,10 +123,16 @@ final class Session {
         set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastList") }
     }
 
+    /// The list last opened for Leads or for Contacts (the tabs reopen it).
+    static func lastList(for object: SFObject) -> Salesforce.ListView? {
+        UserDefaults.standard.data(forKey: "lastList-\(object.rawValue)").flatMap { try? JSONDecoder().decode(Salesforce.ListView.self, from: $0) }
+    }
+
     func load(_ view: Salesforce.ListView) async {
         go(.loading)
         list = view
         Self.lastList = view
+        UserDefaults.standard.set(try? JSONEncoder().encode(view), forKey: "lastList-\(view.object.rawValue)")
         message = nil
         do {
             let leads = try await crm.leads(of: view)

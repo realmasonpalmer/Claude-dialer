@@ -101,6 +101,7 @@ private struct TopBar: View {
     let listError: String?
     let reloadLists: () async -> Void
     @Binding var showBoard: Bool
+    @State var pickedTab: SFObject = .lead
 
     var body: some View {
         HStack(spacing: 12) {
@@ -110,12 +111,20 @@ private struct TopBar: View {
             .buttonStyle(.borderless)
             .keyboardShortcut("b", modifiers: .command)
             .help(showBoard ? "Hide the board (⌘B)" : "Show the board (⌘B)")
+            // Leads or Contacts: each tab has its own lists and its own board (its own stages).
+            Picker("", selection: Binding(get: { tab }, set: { switchTab($0) })) {
+                Text("Leads").tag(SFObject.lead)
+                Text("Contacts").tag(SFObject.contact)
+            }
+            .pickerStyle(.segmented).fixedSize()
+            .disabled(session.state == .live || session.state == .dialing)
+            .help("Switch between your Lead lists and Contact lists")
             Menu {
-                ForEach(lists) { v in Button(v.title) { Task { await session.load(v) } } }
+                ForEach(lists.filter { $0.object == tab }) { v in Button(v.label) { Task { await session.load(v) } } }
                 Divider()
                 Button("Refresh lists") { Task { await reloadLists() } }
             } label: {
-                Text(session.list?.title ?? "Choose a list").font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(session.list?.label ?? "Choose a list").font(.headline).lineLimit(1).truncationMode(.middle)
             }
             .menuStyle(.borderlessButton)
             .frame(maxWidth: 280, alignment: .leading)
@@ -142,6 +151,15 @@ private struct TopBar: View {
 }
 
 extension TopBar {
+    /// Which tab is showing: the open list's object, or the one picked before any list opened.
+    var tab: SFObject { session.list?.object ?? pickedTab }
+
+    func switchTab(_ o: SFObject) {
+        pickedTab = o
+        guard o != session.list?.object else { return }
+        if let v = Session.lastList(for: o) ?? lists.first(where: { $0.object == o }) { Task { await session.load(v) } }
+    }
+
     /// Pause, Update and today's numbers, at one of several widths.
     @ViewBuilder
     func trailing(labels: Bool, stats: TodayStrip.Style) -> some View {
