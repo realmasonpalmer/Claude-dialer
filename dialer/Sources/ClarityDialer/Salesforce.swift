@@ -385,6 +385,27 @@ enum Salesforce {
         return (row?[field] as? String).flatMap { $0.trimmed.isEmpty ? nil : $0 }
     }
 
+    /// Every filled-in field on a record, with Salesforce's labels, in the object's field order.
+    static func record(_ lead: Lead) async throws -> [(label: String, value: String)] {
+        let path = "/services/data/\(apiVersion)/sobjects/\(lead.object.rawValue)"
+        if labelCache[lead.object] == nil {
+            let d = try await call("GET", "\(path)/describe") as? [String: Any]
+            labelCache[lead.object] = ((d?["fields"] as? [[String: Any]]) ?? []).compactMap { f in
+                guard let n = f["name"] as? String, let l = f["label"] as? String,
+                      !["address", "location"].contains(f["type"] as? String ?? "") else { return nil }
+                return (n, l)
+            }
+        }
+        let row = (try await call("GET", "\(path)/\(lead.id)") as? [String: Any]) ?? [:]
+        return (labelCache[lead.object] ?? []).compactMap { name, label in
+            guard let v = row[name], !(v is NSNull) else { return nil }
+            let text = (v as? String) ?? (v as? Bool).map { $0 ? "Yes" : "No" } ?? "\(v)"
+            return text.isEmpty || text == "No" ? nil : (label, text)
+        }
+    }
+
+    private static var labelCache: [SFObject: [(String, String)]] = [:]
+
     static func recordURL(_ id: String) -> URL? {
         Keychain.read(.sfInstance).flatMap { URL(string: "\($0)/\(id)") }
     }

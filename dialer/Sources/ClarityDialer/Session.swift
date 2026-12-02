@@ -54,7 +54,7 @@ enum CallState: Equatable {
 }
 
 struct SkippedLead: Identifiable {
-    let lead: Lead
+    var lead: Lead
     let reason: Skip
     var id: String { lead.id }
 }
@@ -620,6 +620,24 @@ final class Session {
         index -= 1
         go(.ready)
         leadShown()
+    }
+
+    /// Drag on the board: change someone's status here and in Salesforce. Put back if Salesforce says no.
+    func move(_ leadID: String, to status: String) {
+        let old = (queue.first { $0.id == leadID } ?? skipped.first { $0.id == leadID }?.lead)?.status
+        guard let old, old != status else { return }
+        func set(_ v: String) {
+            if let i = queue.firstIndex(where: { $0.id == leadID }) { queue[i].status = v }
+            if let i = skipped.firstIndex(where: { $0.id == leadID }) { skipped[i].lead.status = v }
+        }
+        set(status)
+        Log.add("board", "moved \(leadID) from \(old) to \(status)")
+        Task {
+            do { try await crm.setStatus(leadID: leadID, to: status) } catch {
+                set(old)
+                message = "Couldn't move them in Salesforce: \(error.localizedDescription)"
+            }
+        }
     }
 
     /// Jump to someone on the list (clicking their card on the board). Only between calls.
