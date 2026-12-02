@@ -67,7 +67,6 @@ struct BreathPhase: Equatable {
 
 struct BreathingView: View {
     let technique: BreathingTechnique
-    var durationSeconds: Double = 120
     let close: () -> Void
     /// Switch to the other breathing exercise (the chevrons beside the circle).
     var switchTo: (BreathingTechnique) -> Void = { _ in }
@@ -79,13 +78,14 @@ struct BreathingView: View {
     @State private var shown = false
     private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
-    private var finished: Bool { elapsed >= durationSeconds }
+    /// Runs until the rep closes it.
+    private let finished = false
 
     /// The phase at this moment and whole seconds left in it (one clock for labels and motion).
     private var current: (phase: BreathPhase, remaining: Int) {
         let pattern = technique.phases
         let cycle = pattern.reduce(0) { $0 + $1.seconds }
-        var position = min(elapsed, max(0, durationSeconds - 0.001)).truncatingRemainder(dividingBy: cycle)
+        var position = elapsed.truncatingRemainder(dividingBy: cycle)
         for p in pattern {
             if position < p.seconds { return (p, Int((p.seconds - position).rounded(.up))) }
             position -= p.seconds
@@ -103,7 +103,7 @@ struct BreathingView: View {
     var body: some View {
         let (phase, remaining) = current
         let big = shown && phase.expanded
-        let secondsLeft = max(0, Int((durationSeconds - elapsed).rounded(.up)))
+        let secs = Int(elapsed)
         ZStack {
             Brand.navy
 
@@ -163,9 +163,8 @@ struct BreathingView: View {
                     .font(.callout).foregroundStyle(Brand.subtext).multilineTextAlignment(.center).padding(.top, 14)
 
                 VStack(spacing: 10) {
-                    ProgressView(value: min(elapsed / durationSeconds, 1)).tint(Brand.teal)
-                    Text("\(secondsLeft / 60):\(String(format: "%02d", secondsLeft % 60)) remaining")
-                        .font(.caption.monospacedDigit()).foregroundStyle(Brand.muted)
+                    Label("\(secs / 60):\(String(format: "%02d", secs % 60))", systemImage: "timer")
+                        .font(.title3.monospacedDigit()).foregroundStyle(Brand.subtext)
                     if finished {
                         Button("Start again") { shown = false; startedAt = Date(); elapsed = 0; DispatchQueue.main.async { shown = true } }
                             .buttonStyle(BrandPrimaryButton())
@@ -194,9 +193,8 @@ struct BreathingView: View {
         .environment(\.colorScheme, .dark)
         .onAppear { DispatchQueue.main.async { shown = true } }
         .onReceive(tick) { _ in
-            guard !finished else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) {
-                elapsed = min(Date().timeIntervalSince(startedAt), durationSeconds)
+                elapsed = Date().timeIntervalSince(startedAt)
             }
         }
     }
