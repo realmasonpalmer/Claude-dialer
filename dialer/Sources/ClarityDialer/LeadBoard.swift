@@ -26,7 +26,11 @@ struct LeadBoard: View {
     @AppStorage("boardFields") private var fieldsRaw = "title,company,phone,lastResult"
     @AppStorage("boardHiddenColumns") private var hiddenRaw = ""
     @State private var open: Lead?
+    @State private var peek: String?
     @State private var dropTarget: String?
+    /// The column scrolled to the left edge (moved by the edge strips while dragging).
+    @State private var scrolled: String?
+    @State private var edgeTimer: Timer?
 
     private var leads: [Lead] { session.queue + session.skipped.map(\.lead) }
     private var fields: Set<CardField> { Set(fieldsRaw.split(separator: ",").compactMap { CardField(rawValue: String($0)) }) }
@@ -56,18 +60,47 @@ struct LeadBoard: View {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
                         HStack(alignment: .top, spacing: 10) {
-                            ForEach(allColumns.filter { !hidden.contains($0) }, id: \.self) { column($0) }
+                            ForEach(visible, id: \.self) { column($0).id($0) }
                         }
+                        .scrollTargetLayout()
                         .padding(10)
                     }
+                    .scrollPosition(id: $scrolled, anchor: .leading)
                     .onChange(of: session.lead?.id) { _, id in
                         if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
                     }
+                    // While dragging a card, hold it over the left or right edge to scroll the board.
+                    .overlay(alignment: .leading) { edge(-1) }
+                    .overlay(alignment: .trailing) { edge(1) }
                 }
             }
         }
         .background(Brand.navy)
         .sheet(item: $open) { LeadDetail(lead: $0) }
+    }
+
+    private var visible: [String] { allColumns.filter { !hidden.contains($0) } }
+
+    /// A thin strip at the board's edge: a dragged card held over it scrolls one column at a time.
+    private func edge(_ step: Int) -> some View {
+        Color.clear.frame(width: 36)
+            .contentShape(Rectangle())
+            .dropDestination(for: String.self) { _, _ in false } isTargeted: { on in
+                edgeTimer?.invalidate()
+                edgeTimer = nil
+                guard on else { return }
+                scrollBoard(step)
+                edgeTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { _ in
+                    Task { @MainActor in scrollBoard(step) }
+                }
+            }
+    }
+
+    private func scrollBoard(_ step: Int) {
+        let cols = visible
+        guard !cols.isEmpty else { return }
+        let i = scrolled.flatMap { cols.firstIndex(of: $0) } ?? 0
+        withAnimation(.easeInOut(duration: 0.3)) { scrolled = cols[max(0, min(cols.count - 1, i + step))] }
     }
 
     /// Which columns and which card fields show.
@@ -150,6 +183,22 @@ struct LeadBoard: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((o == .meeting ? Brand.go : o.isConnect ? Brand.blue : Brand.quiet), in: Capsule())
             }
+            // Stage dropdown: move the card without dragging.
+            Menu {
+                ForEach(allColumns, id: \.self) { c in
+                    Button { session.move(lead.id, to: c) } label: {
+                        if c == lead.status { Label(c, systemImage: "checkmark") } else { Text(c) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(lead.status.isEmpty ? "Set stage" : lead.status).lineLimit(1)
+                    Image(systemName: "chevron.down")
+                }
+                .font(.caption2.weight(.semibold)).foregroundStyle(Brand.subtext)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .padding(.top, 4)
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +206,10 @@ struct LeadBoard: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(current ? Brand.teal : Brand.edge, lineWidth: current ? 2 : 0.5))
         .opacity(today.isEmpty || current ? 1 : 0.7)
         .contentShape(Rectangle())
-        .onTapGesture { open = lead }
+        .onTapGesture { peek = lead.id }
+        .popover(isPresented: Binding(get: { peek == lead.id }, set: { if !$0 { peek = nil } }), arrowEdge: .trailing) {
+            LeadPeek(lead: lead, attempts: today) { peek = nil; open = lead }
+        }
         .draggable(lead.id) {
             Text(lead.name).font(.callout.weight(.semibold)).padding(8)
                 .background(Brand.scriptCard, in: RoundedRectangle(cornerRadius: 8))
@@ -224,5 +276,43 @@ struct LeadDetail: View {
     private var shown: [(label: String, value: String)] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty ? rows : rows.filter { $0.label.lowercased().contains(q) || $0.value.lowercased().contains(q) }
+    }
+}
+
+/// Click a card: the basics at a glance. More details opens every field.
+struct LeadPeek: View {
+    let lead: Lead
+    let attempts: [Attempt]
+    let more: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(lead.name).font(.headline)
+            if !lead.title.isEmpty { row("Title", lead.title) }
+            if !lead.company.isEmpty { row("Company", lead.company) }
+            if let m = lead.mobile, !m.isEmpty { row("Mobile", m) }
+            if let p = lead.phone, !p.isEmpty { row("Phone", p) }
+            let place = [lead.city, lead.state].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+            if !place.isEmpty { row("Location", place) }
+            row("Stage", lead.status)
+            if !attempts.isEmpty {
+                row("Today", attempts.sorted { $0.dialedAt < $1.dialedAt }
+                    .map { "\($0.dialedAt.formatted(date: .omitted, time: .shortened)) \($0.outcome?.label ?? "calling")" }
+                    .joined(separator: ", "))
+            }
+            if let url = lead.linkedIn.flatMap(URL.init(string:)) {
+                Link("LinkedIn", destination: url).font(.callout)
+            }
+            Button("More details", action: more).buttonStyle(BrandQuietButton()).padding(.top, 4)
+        }
+        .padding(14)
+        .frame(width: 280, alignment: .leading)
+    }
+
+    private func row(_ k: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(k).font(.caption).foregroundStyle(.secondary)
+            Text(v).textSelection(.enabled)
+        }
     }
 }
