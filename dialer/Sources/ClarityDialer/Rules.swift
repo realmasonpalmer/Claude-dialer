@@ -89,12 +89,24 @@ enum Rules {
                 overdue = late
                 isNew = step == 0 ? 1 : 0
             }
-            return (-overdue, isNew, 0)
+            // Stage first (Leads), then most overdue, then the list's order.
+            return (l.object == .lead ? stagePriority(l.status) : 0, -overdue, isNew)
         }
         return leads.enumerated().sorted { a, b in
             let ka = key(a.element), kb = key(b.element)
             return ka != kb ? ka < kb : a.offset < b.offset
         }.map(\.element)
+    }
+
+    /// Who to call first, by stage: 1 = contacted twice (3rd try due), 2 = contacted once
+    /// (2nd try due), 3 = New (1st try), 4 = contacted three times (last: exit or nurture), 5 = anything else.
+    static func stagePriority(_ status: String) -> Int {
+        let s = status.lowercased()
+        if s.contains("2nd") || s.contains("second") { return 1 }
+        if s.contains("1st") || s.contains("first") || s == "contacted" { return 2 }
+        if s == "new" || s.hasPrefix("new ") { return 3 }
+        if s.contains("3rd") || s.contains("third") { return 4 }
+        return 5
     }
 
     /// The busy / disconnected signal: 4+ tones about a second apart (0.5 s on, 0.5 s off).

@@ -642,3 +642,9 @@ final class ContactCadenceTests: XCTestCase {
         XCTAssertNil(Rules.skip(c, OutboundSettings(), h, now: noonPacific, calendar: cal))
     }
 }
+
+final class StagePriorityTests: XCTestCase {
+    func testOrder() {
+        XCTAssertEqual(["New", "3rd Contact", "1st Contact", "2nd Contact", "Contacted", "Interested"].map(Rules.stagePriority), [3, 4, 2, 1, 2, 5])
+    }
+}
