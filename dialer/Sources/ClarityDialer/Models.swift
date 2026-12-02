@@ -21,6 +21,8 @@ struct Lead: Identifiable, Codable, Hashable, Sendable {
     var status: String
     var doNotCall: Bool
     var linkedIn: String? = nil
+    var email: String? = nil
+    var industry: String? = nil
 
     /// Mobile first, then Phone.
     var dialNumber: String? { mobile.nonBlank ?? phone.nonBlank }

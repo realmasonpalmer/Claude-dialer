@@ -1,16 +1,19 @@
 import SwiftUI
 import AppKit
+import WebKit
 
-/// What a board card can show. The rep picks which (Board options); the rest stay hidden.
+/// What a board card can show under the name. The rep picks which (Board options).
 enum CardField: String, CaseIterable, Identifiable {
-    case title, company, phone, location, lastResult
+    case title, company, state, email, phone, industry, lastResult
     var id: String { rawValue }
     var label: String {
         switch self {
         case .title: return "Title"
         case .company: return "Company"
+        case .state: return "State"
+        case .email: return "Email"
         case .phone: return "Phone"
-        case .location: return "City, State"
+        case .industry: return "Industry"
         case .lastResult: return "Today's call result"
         }
     }
@@ -23,10 +26,9 @@ struct LeadBoard: View {
     @Environment(Session.self) private var session
     @Environment(Store.self) private var store
     /// Comma lists, kept between launches.
-    @AppStorage("boardFields") private var fieldsRaw = "title,company,phone,lastResult"
+    @AppStorage("boardFields2") private var fieldsRaw = "title,company,state,email,phone,industry"
     @AppStorage("boardHiddenColumns") private var hiddenRaw = ""
     @State private var open: Lead?
-    @State private var peek: String?
     @State private var dropTarget: String?
     /// The column scrolled to the left edge (moved by the edge strips while dragging).
     @State private var scrolled: String?
@@ -76,7 +78,7 @@ struct LeadBoard: View {
             }
         }
         .background(Brand.navy)
-        .sheet(item: $open) { LeadDetail(lead: $0) }
+        .sheet(item: $open) { LeadModal(lead: $0) }
     }
 
     private var visible: [String] { allColumns.filter { !hidden.contains($0) } }
@@ -166,7 +168,6 @@ struct LeadBoard: View {
         let current = lead.id == session.lead?.id
         let today = store.attempts.filter { $0.leadID == lead.id && Calendar.current.isDateInToday($0.dialedAt) }
         let last = today.max { $0.dialedAt < $1.dialedAt }
-        let place = [lead.city, lead.state].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Text(lead.name).font(.callout.weight(.semibold)).foregroundStyle(Brand.text).lineLimit(1)
@@ -175,8 +176,10 @@ struct LeadBoard: View {
             }
             if fields.contains(.title), !lead.title.isEmpty { Text(lead.title).font(.caption).foregroundStyle(Brand.subtext).lineLimit(1) }
             if fields.contains(.company), !lead.company.isEmpty { Text(lead.company).font(.caption).foregroundStyle(Brand.subtext).lineLimit(1) }
+            if fields.contains(.state), let st = lead.state, !st.isEmpty { Text(st).font(.caption).foregroundStyle(Brand.muted).lineLimit(1) }
+            if fields.contains(.email), let e = lead.email, !e.isEmpty { Label(e, systemImage: "envelope.fill").font(.caption).foregroundStyle(Brand.muted).lineLimit(1) }
             if fields.contains(.phone), let n = lead.dialNumber { Label(n, systemImage: "phone.fill").font(.caption).foregroundStyle(Brand.muted).lineLimit(1) }
-            if fields.contains(.location), !place.isEmpty { Text(place).font(.caption).foregroundStyle(Brand.muted).lineLimit(1) }
+            if fields.contains(.industry), let ind = lead.industry, !ind.isEmpty { Text(ind).font(.caption).foregroundStyle(Brand.muted).lineLimit(1) }
             if fields.contains(.lastResult), let o = last?.outcome {
                 Text(today.count > 1 ? "\(o.label) · \(today.count) dials" : o.label)
                     .font(.caption2.weight(.semibold))
@@ -206,10 +209,7 @@ struct LeadBoard: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(current ? Brand.teal : Brand.edge, lineWidth: current ? 2 : 0.5))
         .opacity(today.isEmpty || current ? 1 : 0.7)
         .contentShape(Rectangle())
-        .onTapGesture { peek = lead.id }
-        .popover(isPresented: Binding(get: { peek == lead.id }, set: { if !$0 { peek = nil } }), arrowEdge: .trailing) {
-            LeadPeek(lead: lead, attempts: today) { peek = nil; open = lead }
-        }
+        .onTapGesture { open = lead }
         .draggable(lead.id) {
             Text(lead.name).font(.callout.weight(.semibold)).padding(8)
                 .background(Brand.scriptCard, in: RoundedRectangle(cornerRadius: 8))
@@ -218,11 +218,91 @@ struct LeadBoard: View {
     }
 }
 
-/// A lead opened from the board: every filled-in field from Salesforce, plus Call next and
-/// Open in Salesforce.
-struct LeadDetail: View {
+/// A lead opened from the board: their info across the top, their LinkedIn profile below
+/// (signed in once, remembered), and every Salesforce field one tab over.
+struct LeadModal: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
+    let lead: Lead
+    @State private var tab = 0
+
+    /// Their profile if Salesforce has it, otherwise a LinkedIn people search for name + company.
+    private var linkedInURL: URL? {
+        if let s = lead.linkedIn, !s.isEmpty { return URL(string: s.hasPrefix("http") ? s : "https://" + s) }
+        let q = "\(lead.name) \(lead.company)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return URL(string: "https://www.linkedin.com/search/results/people/?keywords=\(q)")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(lead.name).font(.title2.weight(.semibold))
+                    Text([lead.title, lead.company].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Brand.subtext)
+                }
+                Spacer()
+                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], spacing: 10) {
+                info("State", lead.state)
+                info("Industry", lead.industry)
+                info("Stage", lead.status)
+                info("Email", lead.email)
+                info("Mobile", lead.mobile)
+                info("Phone", lead.phone)
+            }
+            HStack {
+                Button { session.jump(to: lead.id); dismiss() } label: { Label("Call next", systemImage: "phone.fill") }
+                    .buttonStyle(BrandPrimaryButton())
+                    .disabled(!session.queue.contains { $0.id == lead.id } || session.state == .live || session.state == .dialing)
+                if let url = Salesforce.recordURL(lead.id) {
+                    Button { NSWorkspace.shared.open(url) } label: { Label("Salesforce", systemImage: "arrow.up.right.square") }
+                        .buttonStyle(BrandQuietButton())
+                }
+                Spacer()
+                Picker("", selection: $tab) {
+                    Text("LinkedIn").tag(0)
+                    Text("All fields").tag(1)
+                }
+                .pickerStyle(.segmented).fixedSize()
+            }
+            Divider()
+            if tab == 0, let url = linkedInURL {
+                WebPage(url: url)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                LeadFields(lead: lead)
+            }
+        }
+        .padding(20)
+        .frame(width: 900, height: 760)
+        .brandWindow()
+    }
+
+    private func info(_ label: String, _ value: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.caption).foregroundStyle(Brand.muted)
+            Text(value.flatMap { $0.isEmpty ? nil : $0 } ?? "—").textSelection(.enabled).lineLimit(1)
+        }
+    }
+}
+
+/// A web page inside the app. Sign-ins (LinkedIn) are kept between launches.
+struct WebPage: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        let v = WKWebView(frame: .zero, configuration: config)
+        v.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        v.load(URLRequest(url: url))
+        return v
+    }
+    func updateNSView(_ v: WKWebView, context: Context) {}
+}
+
+/// Every filled-in field on the record from Salesforce, searchable.
+struct LeadFields: View {
     let lead: Lead
     @State private var rows: [(label: String, value: String)] = []
     @State private var error: String?
@@ -230,25 +310,6 @@ struct LeadDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lead.name).font(.title2.weight(.semibold))
-                    Text([lead.title, lead.company].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Brand.subtext)
-                    Text(lead.status).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Brand.blue, in: Capsule()).padding(.top, 4)
-                }
-                Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
-            }
-            HStack {
-                Button { session.jump(to: lead.id); dismiss() } label: { Label("Call next", systemImage: "phone.fill") }
-                    .buttonStyle(BrandPrimaryButton())
-                    .disabled(!session.queue.contains { $0.id == lead.id } || session.state == .live || session.state == .dialing)
-                if let url = Salesforce.recordURL(lead.id) {
-                    Button { NSWorkspace.shared.open(url) } label: { Label("Open in Salesforce", systemImage: "arrow.up.right.square") }
-                        .buttonStyle(BrandQuietButton())
-                }
-            }
             TextField("Find a field", text: $search).textFieldStyle(.roundedBorder)
             if let error { Text(error).foregroundStyle(.orange) }
             ScrollView {
@@ -265,9 +326,6 @@ struct LeadDetail: View {
                 }
             }
         }
-        .padding(20)
-        .frame(width: 480, height: 600)
-        .brandWindow()
         .task {
             do { rows = try await Salesforce.record(lead) } catch { self.error = error.localizedDescription }
         }
@@ -279,40 +337,3 @@ struct LeadDetail: View {
     }
 }
 
-/// Click a card: the basics at a glance. More details opens every field.
-struct LeadPeek: View {
-    let lead: Lead
-    let attempts: [Attempt]
-    let more: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(lead.name).font(.headline)
-            if !lead.title.isEmpty { row("Title", lead.title) }
-            if !lead.company.isEmpty { row("Company", lead.company) }
-            if let m = lead.mobile, !m.isEmpty { row("Mobile", m) }
-            if let p = lead.phone, !p.isEmpty { row("Phone", p) }
-            let place = [lead.city, lead.state].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-            if !place.isEmpty { row("Location", place) }
-            row("Stage", lead.status)
-            if !attempts.isEmpty {
-                row("Today", attempts.sorted { $0.dialedAt < $1.dialedAt }
-                    .map { "\($0.dialedAt.formatted(date: .omitted, time: .shortened)) \($0.outcome?.label ?? "calling")" }
-                    .joined(separator: ", "))
-            }
-            if let url = lead.linkedIn.flatMap(URL.init(string:)) {
-                Link("LinkedIn", destination: url).font(.callout)
-            }
-            Button("More details", action: more).buttonStyle(BrandQuietButton()).padding(.top, 4)
-        }
-        .padding(14)
-        .frame(width: 280, alignment: .leading)
-    }
-
-    private func row(_ k: String, _ v: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(k).font(.caption).foregroundStyle(.secondary)
-            Text(v).textSelection(.enabled)
-        }
-    }
-}
