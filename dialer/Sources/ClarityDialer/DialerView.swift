@@ -72,6 +72,7 @@ struct DialerView: View {
                 // Always visible; green while someone's on the line (the moment to book).
                 .buttonStyle(BrandPrimaryButton(color: !showCalendar && session.state == .live ? Brand.go : Brand.quiet))
                 .padding(10)
+                OliverTimes()
                 Divider()
             AircallPhoneView()
                 .overlay {
@@ -697,5 +698,60 @@ struct VoicemailDayBanner: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(vm == nil ? Brand.card : (dropped ? Brand.go : Brand.blue).opacity(0.85))
+    }
+}
+
+/// Oliver's next open times, in your time and the lead's. Read from your Mac's Calendar.
+struct OliverTimes: View {
+    @Environment(Session.self) private var session
+    private var oc: OliverCalendar { OliverCalendar.shared }
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Oliver is free").font(.caption.weight(.bold)).foregroundStyle(Brand.teal)
+                Spacer()
+                if oc.slots.count > 4 {
+                    Button(expanded ? "Less" : "More") { expanded.toggle() }.buttonStyle(.borderless).font(.caption)
+                }
+            }
+            if !oc.status.isEmpty { Text(oc.status).font(.caption).foregroundStyle(Brand.muted) }
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, day in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.label).font(.caption.weight(.semibold)).foregroundStyle(Brand.subtext)
+                    ForEach(day.slots) { s in
+                        HStack(spacing: 6) {
+                            Text(s.start.formatted(date: .omitted, time: .shortened)).monospacedDigit()
+                            if let theirs = theirTime(s.start) {
+                                Text("· \(theirs) theirs").foregroundStyle(Brand.muted)
+                            }
+                        }
+                        .font(.callout)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10).padding(.bottom, 10)
+        .onAppear { if oc.slots.isEmpty && oc.status.isEmpty { oc.start() } }
+    }
+
+    /// The first 2 days with up to 3 times each, or everything when expanded.
+    private var shown: [(label: String, slots: [OliverCalendar.Slot])] {
+        let cal = Calendar.current
+        let groups = Dictionary(grouping: oc.slots) { cal.startOfDay(for: $0.start) }.sorted { $0.key < $1.key }
+        let days = expanded ? groups : Array(groups.prefix(2))
+        return days.map { d, s in
+            let label = cal.isDateInToday(d) ? "Today" : cal.isDateInTomorrow(d) ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide))
+            return (label, expanded ? s : Array(s.prefix(3)))
+        }
+    }
+
+    private func theirTime(_ d: Date) -> String? {
+        guard let z = session.lead?.zone?.timeZone, z.secondsFromGMT(for: d) != TimeZone.current.secondsFromGMT(for: d) else { return nil }
+        let f = DateFormatter()
+        f.timeZone = z
+        f.dateFormat = "h:mm a"
+        return f.string(from: d)
     }
 }
