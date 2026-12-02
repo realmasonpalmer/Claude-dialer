@@ -234,6 +234,8 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     var onBeep: ((_ freq: Double, _ seconds: Double) -> Void)?
     /// Called when the rep's own mic has had about a second of speech on this call.
     var onRepSpeech: (() -> Void)?
+    /// The page or frame where Aircall's call runs. The AI must be started there, not on the main page.
+    private var callFrame: WKFrameInfo?
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
@@ -245,6 +247,8 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
         case "repSpeech":
             onRepSpeech?()
         case "callAudio":
+            callFrame = message.frameInfo
+            Log.add("route", "the call's audio is in the \(message.frameInfo.isMainFrame ? "main page" : "frame \(message.frameInfo.request.url?.host ?? "?")")")
             ScreenerListener.shared.begin()
             LiveTranscript.shared.begin(.them)
         case "repAudio":
@@ -260,11 +264,15 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             Log.add("beep", (body["text"] as? String) ?? "")
         case "ai":
             Log.add("ai", (body["text"] as? String) ?? "")
+        case "dbg":
+            let area = (body["area"] as? String) ?? "dbg"
+            Log.add(area, "\((body["text"] as? String) ?? "")\(message.frameInfo.isMainFrame ? "" : "  [frame \((body["frame"] as? String) ?? "?")]")")
+            if area == "route" || area == "rtc" { callFrame = message.frameInfo }
         case "aiTool":
             let name = (body["name"] as? String) ?? "", args = (body["args"] as? String) ?? "{}", id = (body["id"] as? String) ?? ""
             Task {
                 let out = await AIAgent.shared.tool(name: name, args: args)
-                _ = try? await webView.callAsyncJavaScript("window.__clarityAI.reply(i, o);", arguments: ["i": id, "o": out], contentWorld: .page)
+                _ = try? await webView.callAsyncJavaScript("window.__clarityAI.reply(i, o);", arguments: ["i": id, "o": out], in: callFrame, contentWorld: .page)
             }
         default: break
         }
@@ -356,20 +364,77 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               }, 50);
             } catch (e) {}
           }
+          // ---- Debug: every step of the call audio and the AI agent goes to the app's log. ----
+          function dbg(area, text) { post({ kind: 'dbg', area: area, text: String(text), frame: location.host + location.pathname }); }
+          dbg('rtc', 'audio hooks loaded in this frame (top=' + (window.top === window) + ')');
+          var pcs = [], nextID = 1;
+          function trackInfo(t) { return t ? (t.kind + ' id=' + String(t.id).slice(0, 8) + ' label="' + t.label + '" state=' + t.readyState + ' enabled=' + t.enabled + ' muted=' + t.muted) : 'none'; }
+          function watchPC(pc, name) {
+            pc.addEventListener('connectionstatechange', function () { dbg('rtc', name + ' connection: ' + pc.connectionState); });
+            pc.addEventListener('iceconnectionstatechange', function () { dbg('rtc', name + ' ICE: ' + pc.iceConnectionState); });
+            pc.addEventListener('signalingstatechange', function () { dbg('rtc', name + ' signaling: ' + pc.signalingState); });
+            pc.addEventListener('icegatheringstatechange', function () { dbg('rtc', name + ' ICE gathering: ' + pc.iceGatheringState); });
+          }
+          // The call's outgoing audio sender: from addTrack if Aircall used it, else found on any call connection.
+          function callSender() {
+            var c = window.__clarityCall || {};
+            if (c.sender) return c.sender;
+            for (var i = pcs.length - 1; i >= 0; i--) {
+              if (pcs[i].pc.connectionState === 'closed') continue;
+              var ss = pcs[i].pc.getSenders();
+              for (var k = 0; k < ss.length; k++) {
+                if ((ss[k].track && ss[k].track.kind === 'audio') || (!ss[k].track && ss[k].dtmf !== undefined)) {
+                  dbg('route', 'found the call audio sender on ' + pcs[i].name + ' via getSenders (track ' + trackInfo(ss[k].track) + ')');
+                  c.sender = ss[k]; if (ss[k].track) c.mic = ss[k].track; window.__clarityCall = c; return ss[k];
+                }
+              }
+            }
+            return null;
+          }
+          function statsLine(pc, label) {
+            if (!pc || pc.connectionState === 'closed') return;
+            pc.getStats().then(function (r) {
+              var out = [];
+              r.forEach(function (x) {
+                if (x.kind !== 'audio' && x.mediaType !== 'audio') return;
+                if (x.type === 'outbound-rtp') out.push('sent ' + x.bytesSent + 'B/' + x.packetsSent + 'pk');
+                if (x.type === 'inbound-rtp') out.push('got ' + x.bytesReceived + 'B/' + x.packetsReceived + 'pk lost=' + x.packetsLost + (x.audioLevel !== undefined ? ' level=' + x.audioLevel.toFixed(3) : ''));
+                if (x.type === 'media-source') out.push('source level=' + (x.audioLevel !== undefined ? x.audioLevel.toFixed(3) : '?'));
+              });
+              dbg('stats', label + ': ' + (out.join(' | ') || 'no audio stats'));
+            }).catch(function (e) { dbg('stats', label + ' stats failed: ' + e); });
+          }
           var Hooked = function (a, b) {
             var pc = new Orig(a, b);
+            var name = 'call#' + (nextID++);
+            pcs.push({ pc: pc, name: name });
+            dbg('rtc', name + ' created (Aircall opened a call connection)');
+            watchPC(pc, name);
             var add = pc.addTrack;
             pc.addTrack = function (track) {
+              dbg('rtc', name + ' addTrack ' + trackInfo(track));
               try { if (track && track.kind === 'audio') watchRep(new MediaStream([track])); } catch (e) {}
               var sender = add.apply(pc, arguments);
-              // Kept for the AI agent: its voice replaces this track while it talks.
-              try { if (track && track.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = sender; window.__clarityCall.mic = track; } } catch (e) {}
+              try { if (track && track.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = sender; window.__clarityCall.mic = track; dbg('route', 'call audio sender saved from addTrack'); } } catch (e) {}
               return sender;
             };
+            var addT = pc.addTransceiver;
+            if (addT) pc.addTransceiver = function (t, init) {
+              dbg('rtc', name + ' addTransceiver ' + (typeof t === 'string' ? t : trackInfo(t)) + ' dir=' + (init && init.direction));
+              var tr = addT.apply(pc, arguments);
+              try { if (t && t.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = tr.sender; window.__clarityCall.mic = t; dbg('route', 'call audio sender saved from addTransceiver'); } } catch (e) {}
+              return tr;
+            };
+            if (pc.addStream) { var addS = pc.addStream; pc.addStream = function (st) { dbg('rtc', name + ' addStream (old API) tracks=' + st.getTracks().length); return addS.apply(pc, arguments); }; }
             pc.addEventListener('track', function (ev) {
+              dbg('rtc', name + ' remote track ' + trackInfo(ev.track) + ' streams=' + (ev.streams ? ev.streams.length : 0));
               if (ev.track && ev.track.kind === 'audio') {
                 var st = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
                 window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.remote = st;
+                dbg('route', 'saved the other side\'s audio (for the AI to hear)');
+                ev.track.addEventListener('mute', function () { dbg('rtc', name + ' remote audio muted'); });
+                ev.track.addEventListener('unmute', function () { dbg('rtc', name + ' remote audio unmuted'); });
+                ev.track.addEventListener('ended', function () { dbg('rtc', name + ' remote audio ended'); });
                 listen(st);
               }
             });
@@ -378,50 +443,93 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
           // The AI agent: OpenAI's realtime voice joins the call. The prospect's audio goes to it;
           // its voice goes out on the call in place of the mic, and plays in the rep's ears too.
           window.__clarityAI = {
-            pc: null, audio: null,
+            pc: null, audio: null, dc: null, statsTimer: null, counts: {},
             start: function (key, url) {
               var call = window.__clarityCall || {};
-              if (!call.sender || !call.remote) return Promise.resolve('no call audio yet');
-              var self = this; self.stop();
+              var sender = callSender();
+              dbg('ai', 'start: sender=' + (sender ? 'yes (now sending ' + trackInfo(sender.track) + ')' : 'NO') + ' remote=' + (call.remote ? 'yes (' + call.remote.getAudioTracks().length + ' audio tracks, ' + trackInfo(call.remote.getAudioTracks()[0]) + ')' : 'NO') + ' callConnections=' + pcs.length);
+              if (!sender) return Promise.resolve('no call audio sender found (Aircall connection not seen in this frame)');
+              if (!call.remote) return Promise.resolve('no audio from the other side yet');
+              var self = this; self.stop(true);
               var pc = new Orig();
-              self.pc = pc;
-              pc.addTrack(call.remote.getAudioTracks()[0], call.remote);
+              self.pc = pc; self.counts = {};
+              watchPC(pc, 'openai');
+              var their = call.remote.getAudioTracks()[0];
+              pc.addTrack(their, call.remote);
+              dbg('route', 'sending the other side\'s audio to OpenAI: ' + trackInfo(their));
               pc.ontrack = function (ev) {
                 var t = ev.track;
-                call.sender.replaceTrack(t);
-                var a = new Audio(); a.autoplay = true; a.srcObject = new MediaStream([t]); self.audio = a;
-                post({ kind: 'ai', text: 'agent talking on the call' });
+                dbg('route', 'OpenAI voice track arrived: ' + trackInfo(t));
+                t.addEventListener('unmute', function () { dbg('route', 'OpenAI voice track unmuted (audio flowing)'); });
+                t.addEventListener('mute', function () { dbg('route', 'OpenAI voice track muted'); });
+                sender.replaceTrack(t).then(function () {
+                  dbg('route', 'replaceTrack OK: the call now sends ' + trackInfo(sender.track));
+                }, function (e) { dbg('route', 'replaceTrack FAILED: ' + e); post({ kind: 'ai', text: 'could not put the AI voice on the call: ' + e }); });
+                try {
+                  var a = new Audio(); a.autoplay = true; a.srcObject = new MediaStream([t]); self.audio = a;
+                  var p = a.play(); if (p) p.then(function () { dbg('route', 'AI voice playing in your ears'); }, function (e) { dbg('route', 'AI voice local playback blocked: ' + e); });
+                } catch (e) { dbg('route', 'local playback error: ' + e); }
               };
               var dc = pc.createDataChannel('oai-events'); self.dc = dc;
-              dc.onopen = function () { dc.send(JSON.stringify({ type: 'response.create' })); };
+              dc.onopen = function () { dbg('ai', 'data channel open: asking the agent to speak first'); dc.send(JSON.stringify({ type: 'response.create' })); };
+              dc.onclose = function () { dbg('ai', 'data channel closed'); };
+              dc.onerror = function (e) { dbg('ai', 'data channel error: ' + (e && e.error ? e.error.message : e)); };
               dc.onmessage = function (e) {
                 try {
                   var m = JSON.parse(e.data);
-                  if (m.type === 'error') post({ kind: 'ai', text: 'agent error: ' + JSON.stringify(m.error) });
-                  if (m.type === 'response.function_call_arguments.done') post({ kind: 'aiTool', name: m.name, id: m.call_id, args: m.arguments });
-                } catch (x) {}
+                  var t = m.type || '?';
+                  if (/delta$/.test(t)) {
+                    self.counts[t] = (self.counts[t] || 0) + 1;
+                    if (t === 'response.output_audio_transcript.delta' || t === 'response.audio_transcript.delta') return;
+                    if (self.counts[t] === 1) dbg('openai', t + ' (first; more are counted, not logged)');
+                    return;
+                  }
+                  var extra = '';
+                  if (t === 'error') { extra = ' ' + JSON.stringify(m.error); post({ kind: 'ai', text: 'agent error: ' + JSON.stringify(m.error) }); }
+                  else if (/transcript.*done|transcription.completed/.test(t)) extra = ' "' + (m.transcript || '') + '"';
+                  else if (t === 'session.created' || t === 'session.updated') extra = ' model=' + (m.session && m.session.model) + ' voice=' + (m.session && m.session.audio && m.session.audio.output ? m.session.audio.output.voice : (m.session && m.session.voice));
+                  else if (t === 'response.done') extra = ' status=' + (m.response && m.response.status) + (m.response && m.response.status_details ? ' ' + JSON.stringify(m.response.status_details) : '');
+                  else if (t === 'rate_limits.updated') extra = '';
+                  dbg('openai', t + extra);
+                  if (t === 'response.function_call_arguments.done') post({ kind: 'aiTool', name: m.name, id: m.call_id, args: m.arguments });
+                } catch (x) { dbg('openai', 'bad message: ' + x); }
               };
+              self.statsTimer = setInterval(function () {
+                statsLine(pc, 'openai link');
+                var c = window.__clarityCall || {};
+                for (var i = 0; i < pcs.length; i++) statsLine(pcs[i].pc, pcs[i].name + ' (Aircall)');
+                if (c.sender) dbg('stats', 'call is sending: ' + trackInfo(c.sender.track));
+              }, 2000);
+              dbg('ai', 'creating offer for OpenAI');
               return pc.createOffer().then(function (o) { return pc.setLocalDescription(o).then(function () { return o; }); })
                 .then(function (o) {
+                  dbg('ai', 'POST offer to ' + url + ' (' + o.sdp.length + ' chars)');
                   return fetch(url, { method: 'POST', body: o.sdp, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/sdp' } });
                 })
-                .then(function (r) { return r.text().then(function (t) { if (!r.ok) throw new Error(r.status + ' ' + t.slice(0, 200)); return t; }); })
+                .then(function (r) { return r.text().then(function (t) { dbg('ai', 'OpenAI answered HTTP ' + r.status + (r.ok ? '' : ': ' + t.slice(0, 300))); if (!r.ok) throw new Error(r.status + ' ' + t.slice(0, 200)); return t; }); })
                 .then(function (sdp) { return pc.setRemoteDescription({ type: 'answer', sdp: sdp }); })
-                .then(function () { return 'ok'; }, function (e) { self.stop(); return 'failed: ' + e; });
+                .then(function () { dbg('ai', 'connected to OpenAI, waiting for its voice'); return 'ok'; }, function (e) { dbg('ai', 'start failed: ' + e); self.stop(); return 'failed: ' + e; });
             },
             reply: function (id, out) {
-              if (!this.dc) return;
+              if (!this.dc) { dbg('ai', 'tool reply dropped: no data channel'); return; }
+              dbg('ai', 'tool reply: ' + out);
               this.dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: id, output: out } }));
               this.dc.send(JSON.stringify({ type: 'response.create' }));
             },
             // The rep takes over: their mic goes back on the call, the agent hangs up.
-            stop: function () {
+            stop: function (quiet) {
               var call = window.__clarityCall || {};
-              try { if (call.sender && call.mic) call.sender.replaceTrack(call.mic); } catch (e) {}
+              try { if (call.sender && call.mic) call.sender.replaceTrack(call.mic).then(function () { if (!quiet) dbg('route', 'your mic is back on the call'); }); } catch (e) { dbg('route', 'mic restore failed: ' + e); }
               try { if (this.pc) this.pc.close(); } catch (e) {}
               try { if (this.audio) { this.audio.srcObject = null; } } catch (e) {}
-              this.pc = null; this.audio = null;
+              if (this.statsTimer) clearInterval(this.statsTimer);
+              if (!quiet && this.pc) dbg('ai', 'stopped. counts: ' + JSON.stringify(this.counts));
+              this.pc = null; this.audio = null; this.dc = null; this.statsTimer = null;
               return 'stopped';
+            },
+            status: function () {
+              var c = window.__clarityCall || {};
+              return 'frame=' + location.host + ' connections=' + pcs.length + ' sender=' + (callSender() ? 'yes' : 'no') + ' remote=' + (c.remote ? 'yes' : 'no') + ' agent=' + (this.pc ? this.pc.connectionState : 'off');
             }
           };
           Hooked.prototype = Orig.prototype;
@@ -563,14 +671,28 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     /// Clicks Aircall's red Hang up button. True if it found one.
     /// Starts the AI agent on the current call (key: a short-lived OpenAI key). nil = it's talking.
     func startAgent(key: String, url: String) async -> String? {
-        let js = "return await window.__clarityAI.start(k, u);"
-        let r = try? await webView.callAsyncJavaScript(js, arguments: ["k": key, "u": url], contentWorld: .page) as? String
-        return r == "ok" ? nil : (r ?? "the phone didn't answer")
+        let frame = callFrame
+        Log.add("ai", "starting in \(frame == nil ? "main page (no call frame seen yet)" : (frame!.isMainFrame ? "main page" : "frame \(frame!.request.url?.host ?? "?")"))")
+        let js = "if (!window.__clarityAI) return 'hooks not loaded in this frame'; return await window.__clarityAI.start(k, u);"
+        do {
+            let r = try await webView.callAsyncJavaScript(js, arguments: ["k": key, "u": url], in: frame, contentWorld: .page) as? String
+            Log.add("ai", "start returned: \(r ?? "nil")")
+            return r == "ok" ? nil : (r ?? "the phone didn't answer")
+        } catch {
+            Log.add("ai", "start threw: \(error.localizedDescription)")
+            return error.localizedDescription
+        }
+    }
+
+    /// One line on what the hooks can see right now (for the debug panel).
+    func agentStatus() async -> String {
+        let r = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.status() : 'hooks not loaded';", arguments: [:], in: callFrame, contentWorld: .page) as? String
+        return r ?? "no answer from the phone"
     }
 
     /// The rep takes over: mic back on the call, agent off.
     func stopAgent() async {
-        _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.stop() : 'none';", arguments: [:], contentWorld: .page)
+        _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.stop() : 'none';", arguments: [:], in: callFrame, contentWorld: .page)
     }
 
     func hangUp() async -> Bool { await click(#"/hang[ _-]?up|end[ _-]?call|end the call/"#, avoid: "/^$/") }

@@ -16,17 +16,23 @@ final class AIAgent {
     nonisolated static let model = "gpt-realtime"
 
     /// Someone picked up: start talking.
-    func start(lead: Lead?, settings: OutboundSettings, script: String) {
-        guard settings.useAIAgent, !active else { return }
-        guard let key = Keychain.read(.openai) else { status = "Add your OpenAI key in Settings (⌘,)"; return }
+    func start(lead: Lead?, settings: OutboundSettings, script: String, force: Bool = false) {
+        Log.add("ai", "pickup seen: checkbox=\(settings.useAIAgent) force=\(force) alreadyOn=\(active)")
+        guard settings.useAIAgent || force else { return }
+        guard !active else { Log.add("ai", "already running: not starting twice"); return }
+        guard let key = Keychain.read(.openai) else { status = "Add your OpenAI key in Settings (⌘,)"; Log.add("ai", "no OpenAI key saved"); return }
         self.lead = lead
         active = true
         status = "Agent starting…"
         let slots = OliverCalendar.shared.slots.prefix(12).map(\.start)
         let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: Array(slots))
+        Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.model)")
         Task {
             do {
+                let t0 = Date()
+                Log.add("openai", "asking OpenAI for a short-lived key")
                 let secret = try await Self.clientSecret(key: key, instructions: prompt, voice: settings.agentVoice)
+                Log.add("openai", "got the short-lived key in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s (\(secret.prefix(6))…)")
                 if let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") {
                     fail(err)
                 } else {
@@ -127,6 +133,7 @@ final class AIAgent {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        await Log.add("openai", "client_secrets HTTP \(code)\(code == 200 ? "" : ": " + String(decoding: data.prefix(400), as: UTF8.self))")
         guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let v = (j["value"] as? String) ?? ((j["client_secret"] as? [String: Any])?["value"] as? String) else {
             throw NSError(domain: "OpenAI", code: code, userInfo: [NSLocalizedDescriptionKey: "OpenAI \(code): \(String(decoding: data.prefix(300), as: UTF8.self))"])

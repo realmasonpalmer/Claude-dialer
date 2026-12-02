@@ -580,6 +580,12 @@ private struct ActionBar: View {
                 .keyboardShortcut("j", modifiers: .command)
                 .disabled(CallCoach.shared.isThinking || !isCall)
                 .help("Spacebar (or ⌘J). Opus reads the whole call so far and tells you what to say next to get the meeting.")
+                Button { LiveLogWindow.toggle { session.startAgentNow() } } label: {
+                    Label("Live log", systemImage: "waveform.path.ecg")
+                }
+                .buttonStyle(BrandQuietButton()).fixedSize()
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+                .help("Floating window with every audio, Aircall, transcript and OpenAI step as it happens (⇧⌘L).")
                 Button { breathing = breathing == nil ? .relaxing : nil } label: {
                     Label("Breathe", systemImage: "wind")
                 }

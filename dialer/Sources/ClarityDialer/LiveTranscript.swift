@@ -42,8 +42,12 @@ final class LiveTranscript {
     /// One side's audio started.
     func begin(_ side: Side) {
         sides[side]?.stop()
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return }
-        let l = Listener(side: side) { [weak self] line in self?.lines.append(line) }
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else { Log.add("transcript", "speech recognition not allowed: no transcript"); return }
+        Log.add("transcript", "listening to \(side.rawValue)")
+        let l = Listener(side: side) { [weak self] line in
+            self?.lines.append(line)
+            Log.add("transcript", "\(line.side.rawValue): \(line.text)")
+        }
         sides[side] = l
         l.start()
         if ticker == nil {

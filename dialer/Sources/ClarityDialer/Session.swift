@@ -312,6 +312,11 @@ final class Session {
     }
 
     /// Sends the call so far to the coach for one thing to say next.
+    /// Debug panel: start the AI on this call even if the checkbox is off.
+    func startAgentNow() {
+        AIAgent.shared.start(lead: lead, settings: settings, script: store.script?.render(for: lead, rep: settings.repName) ?? "", force: true)
+    }
+
     func askCoach() {
         let script = store.script?.render(for: lead, rep: settings.repName) ?? ""
         CallCoach.shared.help(lead: lead, script: script, rep: settings.repName, transcript: LiveTranscript.shared.text)
