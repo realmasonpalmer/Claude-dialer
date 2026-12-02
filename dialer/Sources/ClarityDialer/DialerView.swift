@@ -356,6 +356,7 @@ private struct CoachCard: View {
                 default:
                     Text(coach.say)
                         .font(.system(size: 22, weight: .semibold))
+                        .frame(maxWidth: 500, alignment: .leading)
                         .foregroundStyle(Brand.text)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -423,6 +424,8 @@ private struct ScriptCard: View {
     private var reading: some View {
         Text(LocalizedStringKey(store.script?.render(for: lead, rep: store.settings.repName) ?? "Click to add a script."))
             .font(.system(size: 17)).lineSpacing(5)
+            // About 8 words a line (~45 characters at 17 pt), so the eye never travels far.
+            .frame(maxWidth: 390, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { startEditing() }
