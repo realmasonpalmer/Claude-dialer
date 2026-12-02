@@ -78,7 +78,15 @@ struct LeadBoard: View {
             }
         }
         .background(Brand.navy)
-        .sheet(item: $open) { LeadModal(lead: $0) }
+        // Opens over the board only, so the dialer and script stay in view.
+        .overlay {
+            if let lead = open {
+                LeadModal(lead: lead) { open = nil }
+                    .id(lead.id)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: open?.id)
     }
 
     private var visible: [String] { allColumns.filter { !hidden.contains($0) } }
@@ -230,8 +238,8 @@ struct LeadBoard: View {
 /// (signed in once, remembered), and every Salesforce field one tab over.
 struct LeadModal: View {
     @Environment(Session.self) private var session
-    @Environment(\.dismiss) private var dismiss
     let lead: Lead
+    let dismiss: () -> Void
     @State private var tab = 0
 
     /// Their profile if Salesforce has it, otherwise a LinkedIn people search for name + company.
@@ -282,9 +290,9 @@ struct LeadModal: View {
                 LeadFields(lead: lead)
             }
         }
-        .padding(20)
-        .frame(width: 900, height: 760)
-        .brandWindow()
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Brand.navy)
     }
 
     private func info(_ label: String, _ value: String?) -> some View {
