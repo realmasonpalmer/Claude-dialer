@@ -15,7 +15,7 @@ struct DialerView: View {
     var body: some View {
         HStack(spacing: 0) {
             if showBoard {
-                LeadBoard()
+                LeadBoard(lists: lists, reloadLists: loadLists)
                     .frame(minWidth: 260, idealWidth: 440, maxWidth: 640)
                 Divider()
             }
@@ -101,7 +101,6 @@ private struct TopBar: View {
     let listError: String?
     let reloadLists: () async -> Void
     @Binding var showBoard: Bool
-    @State var pickedTab: SFObject = .lead
 
     var body: some View {
         HStack(spacing: 12) {
@@ -111,31 +110,7 @@ private struct TopBar: View {
             .buttonStyle(.borderless)
             .keyboardShortcut("b", modifiers: .command)
             .help(showBoard ? "Hide the board (⌘B)" : "Show the board (⌘B)")
-            // Leads or Contacts: each tab has its own lists and its own board (its own stages).
-            Picker("", selection: Binding(get: { tab }, set: { switchTab($0) })) {
-                Text("Leads").tag(SFObject.lead)
-                Text("Contacts").tag(SFObject.contact)
-            }
-            .pickerStyle(.segmented).fixedSize()
-            .disabled(session.state == .live || session.state == .dialing)
-            .help("Switch between your Lead lists and Contact lists")
-            Menu {
-                ForEach(lists.filter { $0.object == tab }) { v in Button(v.label) { Task { await session.load(v) } } }
-                Divider()
-                Button("Refresh lists") { Task { await reloadLists() } }
-            } label: {
-                Text(session.list?.label ?? "Choose a list").font(.headline).lineLimit(1).truncationMode(.middle)
-            }
-            .menuStyle(.borderlessButton)
-            .frame(maxWidth: 280, alignment: .leading)
-            .layoutPriority(1)
-
-            if session.list != nil, session.state != .loading {
-                Text("\(min(session.index + 1, session.queue.count)) of \(session.queue.count)")
-                    .foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
-                Button { if let v = session.list { Task { await session.load(v) } } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Reload list")
-            }
+            if !showBoard { ListPicker(lists: lists, reloadLists: reloadLists) }
             if let listError { Text(listError).font(.caption).foregroundStyle(.orange).lineLimit(1) }
             Spacer(minLength: 8)
             // Narrow window: drop words before anything wraps. Every variant is one line.
@@ -151,14 +126,6 @@ private struct TopBar: View {
 }
 
 extension TopBar {
-    /// Which tab is showing: the open list's object, or the one picked before any list opened.
-    var tab: SFObject { session.list?.object ?? pickedTab }
-
-    func switchTab(_ o: SFObject) {
-        pickedTab = o
-        guard o != session.list?.object else { return }
-        if let v = Session.lastList(for: o) ?? lists.first(where: { $0.object == o }) { Task { await session.load(v) } }
-    }
 
     /// Pause, Update and today's numbers, at one of several widths.
     @ViewBuilder
@@ -606,6 +573,54 @@ private struct SalesforceStatus: View {
             Label("Logged", systemImage: "checkmark.icloud")
                 .font(.caption).foregroundStyle(.green)
                 .help("Last call logged in Salesforce: \(last.name) at \(last.at.formatted(date: .omitted, time: .shortened))")
+        }
+    }
+}
+
+/// Leads / Contacts tabs, the list menu, "1 of N" and reload. Sits above the board (or in the
+/// top bar when the board is hidden).
+struct ListPicker: View {
+    @Environment(Session.self) private var session
+    let lists: [Salesforce.ListView]
+    let reloadLists: () async -> Void
+    @State private var pickedTab: SFObject = .lead
+
+    /// Which tab is showing: the open list's object, or the one picked before any list opened.
+    private var tab: SFObject { session.list?.object ?? pickedTab }
+
+    private func switchTab(_ o: SFObject) {
+        pickedTab = o
+        guard o != session.list?.object else { return }
+        if let v = Session.lastList(for: o) ?? lists.first(where: { $0.object == o }) { Task { await session.load(v) } }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Leads or Contacts: each tab has its own lists and its own board (its own stages).
+            Picker("", selection: Binding(get: { tab }, set: { switchTab($0) })) {
+                Text("Leads").tag(SFObject.lead)
+                Text("Contacts").tag(SFObject.contact)
+            }
+            .pickerStyle(.segmented).fixedSize()
+            .disabled(session.state == .live || session.state == .dialing)
+            .help("Switch between your Lead lists and Contact lists")
+            Menu {
+                ForEach(lists.filter { $0.object == tab }) { v in Button(v.label) { Task { await session.load(v) } } }
+                Divider()
+                Button("Refresh lists") { Task { await reloadLists() } }
+            } label: {
+                Text(session.list?.label ?? "Choose a list").font(.headline).lineLimit(1).truncationMode(.middle)
+            }
+            .menuStyle(.borderlessButton)
+            .frame(maxWidth: 280, alignment: .leading)
+            .layoutPriority(1)
+
+            if session.list != nil, session.state != .loading {
+                Text("\(min(session.index + 1, session.queue.count)) of \(session.queue.count)")
+                    .foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
+                Button { if let v = session.list { Task { await session.load(v) } } } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless).help("Reload list")
+            }
         }
     }
 }

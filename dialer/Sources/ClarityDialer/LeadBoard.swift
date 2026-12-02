@@ -25,6 +25,8 @@ enum CardField: String, CaseIterable, Identifiable {
 struct LeadBoard: View {
     @Environment(Session.self) private var session
     @Environment(Store.self) private var store
+    let lists: [Salesforce.ListView]
+    let reloadLists: () async -> Void
     /// Comma lists, kept between launches.
     @AppStorage("boardFields2") private var fieldsRaw = "title,company,state,email,phone,industry"
     @AppStorage("boardHiddenColumns") private var hiddenRaw = ""
@@ -51,6 +53,8 @@ struct LeadBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            ListPicker(lists: lists, reloadLists: reloadLists)
+                .padding(.horizontal, 14).padding(.top, 10)
             HStack {
                 Text("Board").font(.headline)
                 Text("\(calledToday) called today").font(.caption.monospacedDigit()).foregroundStyle(Brand.teal)
