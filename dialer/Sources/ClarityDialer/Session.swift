@@ -638,6 +638,9 @@ final class Session {
             if let i = skipped.firstIndex(where: { $0.id == leadID }) { skipped[i].lead.status = v }
         }
         set(status)
+        // Sounds: a rising ding for a step forward, a soft thunk for any other move.
+        let from = statusOptions.firstIndex(of: old), to = statusOptions.firstIndex(of: status)
+        if isLive { NSSound(named: (from.map { f in to.map { $0 > f } ?? false } ?? false) ? "Glass" : "Bottle")?.play() }
         Log.add("board", "moved \(leadID) from \(old) to \(status)")
         Task {
             do { try await crm.setStatus(leadID: leadID, to: status) } catch {
