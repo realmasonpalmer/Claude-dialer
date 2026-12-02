@@ -95,7 +95,7 @@ struct OutboundPanel: View {
             Button { editingAI = true } label: { Label("AI SDR Script / Instructions", systemImage: "text.bubble") }
                 .buttonStyle(.bordered).controlSize(.small)
                 .help("Your own instructions for the AI agent, like a project's instructions.")
-                .popover(isPresented: $editingAI) { AIInstructions().environment(store) }
+                .sheet(isPresented: $editingAI) { AIInstructions(done: { editingAI = false }).environment(store) }
             HStack(spacing: 6) {
                 Image(systemName: "clock").foregroundStyle(.secondary)
                 Picker("", selection: $store.settings.startHour) { ForEach(0..<24) { Text(Self.hour($0)).tag($0) } }
@@ -154,6 +154,7 @@ struct OutboundPanel: View {
 
 /// Where the rep writes the AI agent's instructions, like a project's instructions.
 struct AIInstructions: View {
+    var done: () -> Void = {}
     @Environment(Store.self) private var store
     var body: some View {
         @Bindable var store = store
@@ -162,14 +163,19 @@ struct AIInstructions: View {
             Text("Tell the AI who it is, how to talk and what to say. {{Script}} adds the script on screen. {{FirstName}}, {{Company}} and other merge fields work.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $store.settings.agentPrompt)
-                .font(.body).frame(width: 460, height: 320)
+                .font(.body).foregroundStyle(.primary)
+                .scrollContentBackground(.hidden).padding(6)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                .frame(minWidth: 560, minHeight: 380)
             HStack {
                 Button("Reset to default") { store.settings.agentPrompt = OutboundSettings.defaultAgentPrompt }
                 Spacer()
                 Text("Saves as you type").font(.caption).foregroundStyle(.secondary)
+                Button("Done") { done() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(14)
+        .padding(18)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
