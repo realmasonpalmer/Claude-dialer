@@ -623,3 +623,10 @@ final class MergeTests: XCTestCase {
         XCTAssertEqual(out, "Hey Dana, sales at Northwind? Northwind Dana Dana {{Other}}")
     }
 }
+
+final class MissingColumnTests: XCTestCase {
+    func testReadsTheColumnName() {
+        XCTAssertEqual(Salesforce.missingColumn("Salesforce: ERROR at Row:1:Column:97\nNo such column 'DoNotCall' on entity 'Contact'."), "DoNotCall")
+        XCTAssertNil(Salesforce.missingColumn("Salesforce: error 500"))
+    }
+}

@@ -163,14 +163,26 @@ enum Salesforce {
         for start in stride(from: 0, to: ids.count, by: 200) {
             let batch = safeIDs(ids[start..<min(start + 200, ids.count)])
             guard !batch.isEmpty else { continue }
-            let base = fields + (statusField.map { ", \($0)" } ?? "")
+            var base = fields + (statusField.map { ", \($0)" } ?? "")
             func soql(_ li: String?) -> String {
                 "SELECT \(base)\(li.map { ", \($0)" } ?? "") FROM \(view.object.rawValue) WHERE Id IN (\(batch))"
             }
-            let rows: [[String: Any]]
-            do { rows = try await query(soql(linkedInField)) } catch where linkedInField != nil {
-                linkedInField = nil
-                rows = try await query(soql(nil))
+            // Orgs differ: a field this org doesn't have (Contact DoNotCall, LinkedIn, Industry...) is
+            // dropped and the query tried again, instead of failing the whole list.
+            var rows: [[String: Any]] = []
+            var tries = 0
+            while true {
+                do { rows = try await query(soql(linkedInField)); break } catch {
+                    tries += 1
+                    let msg = error.localizedDescription
+                    guard tries < 6, let bad = Self.missingColumn(msg) else { throw error }
+                    if bad.caseInsensitiveCompare(linkedInField ?? "") == .orderedSame { linkedInField = nil; continue }
+                    let kept = base.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                        .filter { $0.caseInsensitiveCompare(bad) != .orderedSame && !$0.lowercased().hasSuffix("." + bad.lowercased()) }
+                    guard kept.count < base.split(separator: ",").count else { throw error }
+                    await Log.add("salesforce", "this org has no \(bad) on \(view.object.rawValue): leaving it out")
+                    base = kept.joined(separator: ", ")
+                }
             }
             for r in rows {
                 guard let id = r["Id"] as? String else { continue }
@@ -193,6 +205,13 @@ enum Salesforce {
             }
         }
         return ids.compactMap { byID[History.key($0)] }
+    }
+
+    /// "No such column 'DoNotCall' on entity 'Contact'" -> "DoNotCall".
+    static func missingColumn(_ message: String) -> String? {
+        guard let r = message.range(of: "No such column '") else { return nil }
+        let rest = message[r.upperBound...]
+        return rest.firstIndex(of: "'").map { String(rest[..<$0]) }
     }
 
     /// Dates of past call Tasks for these people (last 90 days), so cadence follows the rep across Macs.

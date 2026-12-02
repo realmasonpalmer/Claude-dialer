@@ -150,6 +150,10 @@ final class Session {
             leadShown()
         } catch {
             message = error.localizedDescription
+            // Don't keep showing the old list's people as if they were this list.
+            queue = []
+            skipped = []
+            index = 0
             go(.idle)
         }
     }
