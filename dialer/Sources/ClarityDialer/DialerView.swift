@@ -9,12 +9,18 @@ struct DialerView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var lists: [Salesforce.ListView] = []
     @State private var breathing: BreathingTechnique?
+    @AppStorage("showBoard") private var showBoard = true
     @State private var listError: String?
 
     var body: some View {
         HStack(spacing: 0) {
+            if showBoard {
+                LeadBoard()
+                    .frame(minWidth: 260, idealWidth: 440, maxWidth: 640)
+                Divider()
+            }
             VStack(spacing: 0) {
-                TopBar(lists: lists, listError: listError, reloadLists: loadLists)
+                TopBar(lists: lists, listError: listError, reloadLists: loadLists, showBoard: $showBoard)
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -95,9 +101,16 @@ private struct TopBar: View {
     let lists: [Salesforce.ListView]
     let listError: String?
     let reloadLists: () async -> Void
+    @Binding var showBoard: Bool
 
     var body: some View {
         HStack(spacing: 12) {
+            Button { withAnimation { showBoard.toggle() } } label: {
+                Image(systemName: "sidebar.left")
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut("b", modifiers: .command)
+            .help(showBoard ? "Hide the board (⌘B)" : "Show the board (⌘B)")
             Menu {
                 ForEach(lists) { v in Button(v.title) { Task { await session.load(v) } } }
                 Divider()

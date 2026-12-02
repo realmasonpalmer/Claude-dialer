@@ -622,6 +622,15 @@ final class Session {
         leadShown()
     }
 
+    /// Jump to someone on the list (clicking their card on the board). Only between calls.
+    func jump(to leadID: String) {
+        guard let i = queue.firstIndex(where: { $0.id == leadID }), [.ready, .finished].contains(state) || isCountdown else { return }
+        pendingRedial = false
+        index = i
+        go(.ready)
+        leadShown()
+    }
+
     /// Stops auto-dial; stays on this person.
     // MARK: Sequence
 
