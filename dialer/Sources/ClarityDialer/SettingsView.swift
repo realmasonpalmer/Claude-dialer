@@ -102,7 +102,9 @@ private struct ConnectionsTab: View {
                     Text(openaiStatus).font(.caption).foregroundStyle(.secondary)
                 }
                 TextEditor(text: $store.settings.agentPrompt).font(.body).frame(minHeight: 120)
-                TextField("Voice", text: $store.settings.agentVoice)
+                Picker("Voice", selection: $store.settings.agentVoice) {
+                    ForEach(AIAgent.voices, id: \.self) { Text($0.capitalized).tag($0) }
+                }
             } header: { Text("AI agent (OpenAI)") } footer: {
                 Text("Turn it on in Outbound Settings. {{Script}} is the script on screen. {{FirstName}}, {{Company}} and other merge fields work. It books from Oliver's open times.")
                     .font(.caption).foregroundStyle(.secondary)
