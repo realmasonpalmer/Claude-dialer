@@ -165,7 +165,8 @@ final class Session {
         guard let lead, [.ready, .wrapUp].contains(state) || isCountdown || isRedial else { return }
         guard let number = lead.dialNumber else { return advance() }
         let dialsToday = history.dates(lead.id).filter { Calendar.current.isDateInToday($0) }.count
-        guard dialsToday < Rules.maxDialsPerDay else {
+        // Contacts: no daily limit, call as often as you like.
+        guard lead.object == .contact || dialsToday < Rules.maxDialsPerDay else {
             message = "\(lead.name) was already called \(dialsToday) times today. Moving on."
             return advance()
         }
