@@ -77,7 +77,6 @@ struct DialerView: View {
             }
             if let lead = session.lead {
                 LeadCard(lead: lead)
-                TodayCard(lead: lead)
                 ScriptCard(lead: lead)
             }
         }

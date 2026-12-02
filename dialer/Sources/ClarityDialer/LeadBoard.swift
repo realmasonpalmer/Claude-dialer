@@ -165,6 +165,21 @@ struct LeadBoard: View {
     }
 
     private func card(_ lead: Lead) -> some View {
+        face(lead, ghost: false)
+            .contentShape(Rectangle())
+            .onTapGesture { open = lead }
+            // While dragging: a copy of the card follows the mouse, see-through so the columns show beneath.
+            .draggable(lead.id) {
+                face(lead, ghost: true)
+                    .frame(width: 192)
+                    .opacity(0.6)
+                    .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+            }
+            .id(lead.id)
+    }
+
+    /// The card itself. `ghost`: the copy under the mouse while dragging (no stage menu).
+    private func face(_ lead: Lead, ghost: Bool) -> some View {
         let current = lead.id == session.lead?.id
         let today = store.attempts.filter { $0.leadID == lead.id && Calendar.current.isDateInToday($0.dialedAt) }
         let last = today.max { $0.dialedAt < $1.dialedAt }
@@ -187,7 +202,7 @@ struct LeadBoard: View {
                     .background((o == .meeting ? Brand.go : o.isConnect ? Brand.blue : Brand.quiet), in: Capsule())
             }
             // Stage dropdown: move the card without dragging.
-            Menu {
+            if !ghost { Menu {
                 ForEach(allColumns, id: \.self) { c in
                     Button { session.move(lead.id, to: c) } label: {
                         if c == lead.status { Label(c, systemImage: "checkmark") } else { Text(c) }
@@ -201,20 +216,13 @@ struct LeadBoard: View {
                 .font(.caption2.weight(.semibold)).foregroundStyle(Brand.subtext)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .padding(.top, 4)
+            .padding(.top, 4) }
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(current ? Brand.scriptCard : Brand.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(current ? Brand.teal : Brand.edge, lineWidth: current ? 2 : 0.5))
-        .opacity(today.isEmpty || current ? 1 : 0.7)
-        .contentShape(Rectangle())
-        .onTapGesture { open = lead }
-        .draggable(lead.id) {
-            Text(lead.name).font(.callout.weight(.semibold)).padding(8)
-                .background(Brand.scriptCard, in: RoundedRectangle(cornerRadius: 8))
-        }
-        .id(lead.id)
+        .opacity(ghost || today.isEmpty || current ? 1 : 0.7)
     }
 }
 
