@@ -8,6 +8,7 @@ struct OutboundPanel: View {
     @AppStorage("outboundOpen") private var open = true
     @AppStorage("linkedInBotOn") private var linkedInOn = true
     @State private var numbers: [Aircall.Number] = []
+    @State private var editingAI = false
 
     var body: some View {
         @Bindable var store = store
@@ -91,6 +92,10 @@ struct OutboundPanel: View {
             check("Call Twice", $store.settings.callTwice, "If they don't pick up, call once more right away.")
             check("Mobile Only", $store.settings.mobileOnly, "Skip anyone with no Mobile in Salesforce.")
             check("Use AI Agent for Calling", $store.settings.useAIAgent, "When someone picks up, OpenAI's voice agent runs your script on the call. You hear both sides; Take over puts you back on.")
+            Button { editingAI = true } label: { Label("AI SDR Script / Instructions", systemImage: "text.bubble") }
+                .buttonStyle(.bordered).controlSize(.small)
+                .help("Your own instructions for the AI agent, like a project's instructions.")
+                .popover(isPresented: $editingAI) { AIInstructions().environment(store) }
             HStack(spacing: 6) {
                 Image(systemName: "clock").foregroundStyle(.secondary)
                 Picker("", selection: $store.settings.startHour) { ForEach(0..<24) { Text(Self.hour($0)).tag($0) } }
@@ -144,4 +149,27 @@ struct OutboundPanel: View {
         .overlay(RoundedRectangle(cornerRadius: Look.radius).stroke(Brand.controlEdge, lineWidth: 1))
     }
 
+}
+
+
+/// Where the rep writes the AI agent's instructions, like a project's instructions.
+struct AIInstructions: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .leading, spacing: 8) {
+            Text("AI SDR Script / Instructions").font(.headline)
+            Text("Tell the AI who it is, how to talk and what to say. {{Script}} adds the script on screen. {{FirstName}}, {{Company}} and other merge fields work.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $store.settings.agentPrompt)
+                .font(.body).frame(width: 460, height: 320)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+            HStack {
+                Button("Reset to default") { store.settings.agentPrompt = OutboundSettings.defaultAgentPrompt }
+                Spacer()
+                Text("Saves as you type").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+    }
 }
