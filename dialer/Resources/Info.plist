@@ -24,10 +24,6 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Clarity Dialer opens LinkedIn in your Chrome to send the Day 1 connection request.</string>
-    <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Shows Oliver's open meeting times from your calendar, so you can offer them on the call.</string>
-    <key>NSCalendarsUsageDescription</key>
-    <string>Shows Oliver's open meeting times from your calendar, so you can offer them on the call.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Clarity Dialer listens to the first seconds of a call, on this Mac, to tell a call screener from a voicemail so it never hangs up on a screened call.</string>
     <key>NSMicrophoneUsageDescription</key>

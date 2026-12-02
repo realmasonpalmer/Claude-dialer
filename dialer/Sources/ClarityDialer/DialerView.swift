@@ -767,10 +767,11 @@ struct OliverTimes: View {
     }
 }
 
-/// The gear next to Book meeting: which calendar is Oliver's, and the Calendly link.
+/// The gear next to Book meeting: the Calendly links.
 struct CalendarSettingsButton: View {
     @State private var open = false
     @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
+    @AppStorage("calendlyEventURL") private var calendlyEventURL = ""
     private var oc: OliverCalendar { OliverCalendar.shared }
 
     var body: some View {
@@ -780,29 +781,10 @@ struct CalendarSettingsButton: View {
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Calendar settings").font(.headline)
-                    Text("Which calendar is Oliver's?").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    if oc.calendars.isEmpty {
-                        Text("No calendars yet. Allow Calendar access in System Settings > Privacy & Security > Calendars.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(oc.calendars, id: \.id) { c in
-                                Toggle("\(c.title) · \(c.source)", isOn: Binding(
-                                    get: { oc.chosenIDs.contains(c.id) },
-                                    set: { on in
-                                        var s = oc.chosenIDs
-                                        if on { s.insert(c.id) } else { s.remove(c.id) }
-                                        oc.chosenIDs = s
-                                    }))
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 220)
-                    Text("None picked: any calendar named \"Oliver\" is used.").font(.caption).foregroundStyle(.secondary)
-                    Divider()
                     Text("Calendly link").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     TextField("https://calendly.com/…", text: $calendlyURL).textFieldStyle(.roundedBorder)
+                    Text("Meeting link (Oliver's times come from here)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    TextField("https://calendly.com/clarity_consulting/30min", text: $calendlyEventURL).textFieldStyle(.roundedBorder)
                     Button("Refresh times") { oc.refresh() }.buttonStyle(BrandQuietButton())
                 }
                 .padding(16)

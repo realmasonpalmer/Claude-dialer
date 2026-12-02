@@ -1,10 +1,9 @@
 import AppKit
-import EventKit
 import Foundation
 import Observation
 
 /// The AI agent: OpenAI's realtime voice talks on the Aircall call, runs the script and can book
-/// a 30 minute meeting on Oliver's calendar (from this Mac's Calendar app). The rep hears it all
+/// a 30 minute meeting on Oliver's Calendly. The rep hears it all
 /// and can press Take over at any time.
 @Observable @MainActor
 final class AIAgent {
@@ -66,9 +65,8 @@ final class AIAgent {
         let say = DateFormatter(); say.dateFormat = "EEE MMM d, h:mm a"
         let r: String
         if let why = await CalendlyBooker.shared.book(start: start, name: lead?.name ?? "", email: email) {
-            Log.add("ai", "calendly failed (\(why)), using the Mac Calendar")
-            let cal = OliverCalendar.shared.book(start: start, lead: lead, email: email)
-            r = cal.hasPrefix("Booked") ? cal + " Tell them Oliver will send the invite." : "Couldn't book (\(why)). Tell them Oliver will email to confirm."
+            Log.add("ai", "calendly failed: \(why)")
+            r = "Couldn't book (\(why)). Tell them Oliver will email to confirm."
             NSSound(named: "Basso")?.play()
         } else {
             r = "Booked \(say.string(from: start)). Calendly is emailing the invite to \(email)."

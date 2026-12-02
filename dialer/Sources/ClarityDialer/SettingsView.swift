@@ -92,16 +92,6 @@ private struct ConnectionsTab: View {
             Section {
                 TextField("Calendly link", text: $calendlyURL)
                 TextField("Calendly meeting link for the AI (like …/clarity_consulting/30min)", text: $calendlyEventURL)
-                Text("Oliver's calendar (from this Mac's Calendar app)").font(.caption).foregroundStyle(.secondary)
-                ForEach(OliverCalendar.shared.calendars, id: \.id) { c in
-                    Toggle("\(c.title) · \(c.source)", isOn: Binding(
-                        get: { OliverCalendar.shared.chosenIDs.contains(c.id) },
-                        set: { on in
-                            var s = OliverCalendar.shared.chosenIDs
-                            if on { s.insert(c.id) } else { s.remove(c.id) }
-                            OliverCalendar.shared.chosenIDs = s
-                        }))
-                }
             } header: { Text("Booking calendar") } footer: {
                 Text("Opens from the calendar button on the board, with the person's name and email filled in.")
             }
