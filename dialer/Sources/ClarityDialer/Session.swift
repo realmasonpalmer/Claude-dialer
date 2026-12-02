@@ -100,6 +100,7 @@ final class Session {
             AircallPhone.shared.onBeep = { [weak self] f, secs in self?.heardBeep(freq: f, seconds: secs) }
             AircallPhone.shared.onRepSpeech = { [weak self] in self?.repSpeaking() }
             ScreenerListener.shared.onText = { [weak self] text in self?.otherSideSaid(text) }
+            spaceForHelp()
         }
     }
 
@@ -280,6 +281,20 @@ final class Session {
     }
 
     // MARK: Help me (the coach)
+
+    /// Spacebar = Help me, any time during a call. Typing still works: a space typed into a text box
+    /// (the script editor, Settings) or into the Aircall phone stays a space.
+    private func spaceForHelp() {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.keyCode == 49,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                  state == .live || state == .dialing else { return event }
+            let typing = event.window?.firstResponder.map { $0 is NSText || $0 is NSTextView || String(describing: type(of: $0)).contains("WK") } ?? false
+            if typing { return event }
+            if !event.isARepeat, !CallCoach.shared.isThinking { askCoach() }
+            return nil
+        }
+    }
 
     /// Sends the call so far to the coach for one thing to say next.
     func askCoach() {

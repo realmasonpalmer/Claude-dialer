@@ -500,12 +500,12 @@ private struct ActionBar: View {
                     .keyboardShortcut(".", modifiers: .command)
                     .buttonStyle(BrandPrimaryButton(color: Brand.stop))
                 Button { session.askCoach() } label: {
-                    Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me", systemImage: "sparkles")
+                    Label(CallCoach.shared.isThinking ? "Thinking…" : "Help me (space)", systemImage: "sparkles")
                 }
                 .buttonStyle(BrandPrimaryButton(color: Brand.blue))
                 .keyboardShortcut("j", modifiers: .command)
                 .disabled(CallCoach.shared.isThinking)
-                .help("⌘J. Opus reads the whole call so far and tells you what to say next to get the meeting.")
+                .help("Spacebar (or ⌘J). Opus reads the whole call so far and tells you what to say next to get the meeting.")
                 if store.settings.voicemailDrop, let vm = session.currentStep?.voicemail {
                     Button { session.dropVoicemail() } label: {
                         Label(session.attempt?.voicemailDropped == true ? "\(vm) dropped" : "Drop \(vm)", systemImage: "recordingtape")
