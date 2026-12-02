@@ -9,14 +9,21 @@ struct DialerView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var lists: [Salesforce.ListView] = []
     @State private var breathing: BreathingTechnique?
+    @State private var showCalendar = false
+    @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
     @AppStorage("showBoard") private var showBoard = true
     @State private var listError: String?
 
     var body: some View {
+        // Left 25%: awareness (the board). Middle 55%: attention (who, what to say). Right 20%: action
+        // (booking + the phone). The phone never goes below 300 points; the middle takes what's left.
+        GeometryReader { g in
+        let right = max(300, g.size.width * 0.20)
+        let left = showBoard ? g.size.width * 0.25 : 0
         HStack(spacing: 0) {
             if showBoard {
                 LeadBoard(lists: lists, reloadLists: loadLists)
-                    .frame(minWidth: 260, idealWidth: 440, maxWidth: 640)
+                    .frame(width: left)
                 Divider()
             }
             VStack(spacing: 0) {
@@ -46,10 +53,24 @@ struct DialerView: View {
                     .padding(.horizontal, 20).padding(.vertical, 14)
                     .background(Brand.navy)
             }
-            .frame(minWidth: 560)
+            .frame(maxWidth: .infinity)
             Divider()
+            VStack(spacing: 0) {
+                Button { showCalendar.toggle() } label: {
+                    Label(showCalendar ? "Back to phone" : "Book meeting", systemImage: showCalendar ? "phone.fill" : "calendar")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(BrandPrimaryButton(color: showCalendar ? Brand.quiet : Brand.go))
+                .padding(10)
+                Divider()
             // Breathing covers only the Aircall panel, so the lead and script stay in view.
-            AircallPane(width: 360)
+            AircallPhoneView()
+                .overlay {
+                    // Calendly over the phone, with the person on screen's name and email filled in.
+                    if showCalendar, let url = calendlyLink {
+                        WebPage(url: url).id(url).transition(.opacity)
+                    }
+                }
                 .overlay {
                     if let t = breathing {
                         BreathingView(technique: t, close: { breathing = nil }, switchTo: { breathing = $0 })
@@ -58,8 +79,23 @@ struct DialerView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.25), value: breathing)
+                .animation(.easeInOut(duration: 0.2), value: showCalendar)
+            }
+            .frame(width: right)
+        }
         }
         .task { await loadLists() }
+    }
+
+    private var calendlyLink: URL? {
+        guard var c = URLComponents(string: calendlyURL.trimmingCharacters(in: .whitespaces)) else { return nil }
+        if let l = session.lead {
+            var q = c.queryItems ?? []
+            q.append(URLQueryItem(name: "name", value: l.name))
+            if let e = l.email, !e.isEmpty { q.append(URLQueryItem(name: "email", value: e)) }
+            c.queryItems = q
+        }
+        return c.url
     }
 
     @ViewBuilder private var content: some View {
