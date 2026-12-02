@@ -686,6 +686,7 @@ final class Session {
 
     /// Which step of the sequence today's call is (0 = Day 1), or nil if they're not due.
     func todayStep(for lead: Lead) -> Int? {
+        guard lead.object == .lead else { return nil } // Contacts: no call schedule
         switch settings.cadence.plan(callDates: history.dates(lead.id)) {
         case .due(let s, _), .calledToday(let s): return s
         default: return nil

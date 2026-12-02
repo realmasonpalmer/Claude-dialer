@@ -630,3 +630,15 @@ final class MissingColumnTests: XCTestCase {
         XCTAssertNil(Salesforce.missingColumn("Salesforce: error 500"))
     }
 }
+
+final class ContactCadenceTests: XCTestCase {
+    func testContactsHaveNoSchedule() {
+        var c = lead()
+        c = Lead(id: "003000000000001", object: .contact, name: c.name, firstName: c.firstName, company: c.company, title: c.title,
+                 phone: c.phone, mobile: c.mobile, city: c.city, state: c.state, status: c.status, doNotCall: false)
+        let cal: Calendar = { var k = Calendar(identifier: .gregorian); k.timeZone = TimeZone(identifier: "America/Los_Angeles")!; return k }()
+        // Called yesterday: a lead would wait for its next step; a contact is callable.
+        let h = History(salesforce: [c.id: [noonPacific.addingTimeInterval(-86_400)]], attempts: [])
+        XCTAssertNil(Rules.skip(c, OutboundSettings(), h, now: noonPacific, calendar: cal))
+    }
+}

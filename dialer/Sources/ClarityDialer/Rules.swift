@@ -60,13 +60,15 @@ enum Rules {
         guard let number = lead.dialNumber else { return .noNumber }
         if s.mobileOnly, lead.mobile.nonBlank == nil { return .noMobile }
         if !isNorthAmerican(number) { return .notNorthAmerican }
-        if history.isFinished(lead.id) { return .finished }
-
-        switch s.cadence.plan(callDates: history.dates(lead.id), now: now, calendar: cal) {
+        // Contacts have no call schedule: they're due any day, never "done".
+        if lead.object == .lead {
+            if history.isFinished(lead.id) { return .finished }
+            switch s.cadence.plan(callDates: history.dates(lead.id), now: now, calendar: cal) {
         case .done: return .finished
         case .calledToday: return .calledToday
         case .notYet(_, let days): return .notDue(days: days)
         case .due: break
+        }
         }
 
         // Calling hours, in their own time zone (from their state or area code). Unknown zone: call.
@@ -83,7 +85,7 @@ enum Rules {
                       now: Date = Date(), calendar cal: Calendar = .current) -> [Lead] {
         func key(_ l: Lead) -> (Int, Int, Int) {
             var overdue = 0, isNew = 1
-            if case .due(let step, let late) = s.cadence.plan(callDates: history.dates(l.id), now: now, calendar: cal) {
+            if l.object == .lead, case .due(let step, let late) = s.cadence.plan(callDates: history.dates(l.id), now: now, calendar: cal) {
                 overdue = late
                 isNew = step == 0 ? 1 : 0
             }
