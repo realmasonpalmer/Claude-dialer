@@ -623,7 +623,14 @@ final class Session {
     }
 
     /// Drag on the board: change someone's status here and in Salesforce. Put back if Salesforce says no.
-    func move(_ leadID: String, to status: String) {
+    func move(_ leadID: String, to status: String, before target: String? = nil) {
+        // Dropped above someone: it goes there in the call order too (not past the person on screen).
+        if let target, target != leadID, let from = queue.firstIndex(where: { $0.id == leadID }), from > index,
+           queue.firstIndex(where: { $0.id == target }) != nil {
+            let l = queue.remove(at: from)
+            let to = queue.firstIndex { $0.id == target } ?? queue.count
+            queue.insert(l, at: max(to, index + 1))
+        }
         let old = (queue.first { $0.id == leadID } ?? skipped.first { $0.id == leadID }?.lead)?.status
         guard let old, old != status else { return }
         func set(_ v: String) {

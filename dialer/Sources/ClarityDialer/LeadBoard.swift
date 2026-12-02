@@ -30,6 +30,8 @@ struct LeadBoard: View {
     @AppStorage("boardHiddenColumns") private var hiddenRaw = ""
     @State private var open: Lead?
     @State private var dropTarget: String?
+    /// The card a dragged card is over: the cards from there down slide out of the way.
+    @State private var hoverCard: String?
     /// The column scrolled to the left edge (moved by the edge strips while dragging).
     @State private var scrolled: String?
     @State private var edgeTimer: Timer?
@@ -157,7 +159,9 @@ struct LeadBoard: View {
             .background(Brand.card, in: RoundedRectangle(cornerRadius: 8))
             ScrollView(.vertical) {
                 LazyVStack(spacing: 8) {
-                    ForEach(people) { card($0) }
+                    ForEach(people) { card($0, status: status) }
+                    // Over the column but below the cards: open a gap at the end.
+                    if dropTarget == status, hoverCard == nil { gap }
                 }
                 .frame(minHeight: 400, alignment: .top)
             }
@@ -167,23 +171,41 @@ struct LeadBoard: View {
         .background(dropTarget == status ? Brand.blue.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 10))
         // Drop a card here: that person's status becomes this column (in Salesforce too).
         .dropDestination(for: String.self) { ids, _ in
+            hoverCard = nil
             for id in ids { session.move(id, to: status) }
             return !ids.isEmpty
         } isTargeted: { on in dropTarget = on ? status : (dropTarget == status ? nil : dropTarget) }
     }
 
-    private func card(_ lead: Lead) -> some View {
-        face(lead, ghost: false)
-            .contentShape(Rectangle())
-            .onTapGesture { session.jump(to: lead.id); open = lead }
-            // While dragging: a copy of the card follows the mouse, see-through so the columns show beneath.
-            .draggable(lead.id) {
-                face(lead, ghost: true)
-                    .frame(width: 192)
-                    .opacity(0.6)
-                    .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
-            }
-            .id(lead.id)
+    private var gap: some View {
+        RoundedRectangle(cornerRadius: 8).strokeBorder(Brand.teal.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5]))
+            .frame(height: 64)
+            .transition(.opacity)
+    }
+
+    private func card(_ lead: Lead, status: String) -> some View {
+        VStack(spacing: 8) {
+            if hoverCard == lead.id { gap }
+            face(lead, ghost: false)
+                .contentShape(Rectangle())
+                .onTapGesture { session.jump(to: lead.id); open = lead }
+                // While dragging: a copy of the card follows the mouse, see-through so the columns show beneath.
+                .draggable(lead.id) {
+                    face(lead, ghost: true)
+                        .frame(width: 192)
+                        .opacity(0.6)
+                        .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+                }
+        }
+        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: hoverCard)
+        .dropDestination(for: String.self) { ids, _ in
+            hoverCard = nil
+            for id in ids { session.move(id, to: status, before: lead.id) }
+            return !ids.isEmpty
+        } isTargeted: { on in
+            if on { hoverCard = lead.id } else if hoverCard == lead.id { hoverCard = nil }
+        }
+        .id(lead.id)
     }
 
     /// The card itself. `ghost`: the copy under the mouse while dragging (no stage menu).
