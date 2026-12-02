@@ -69,6 +69,8 @@ struct BreathingView: View {
     let technique: BreathingTechnique
     var durationSeconds: Double = 120
     let close: () -> Void
+    /// Switch to the other breathing exercise (the chevrons beside the circle).
+    var switchTo: (BreathingTechnique) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startedAt = Date()
@@ -135,6 +137,15 @@ struct BreathingView: View {
                     Image(systemName: "wind").font(.system(size: 26, weight: .light)).foregroundStyle(Brand.text)
                 }
                 .frame(width: 180, height: 180)
+                // Chevrons on either side of the circle, fixed in place: switch exercises.
+                .overlay {
+                    HStack {
+                        chevron("chevron.left")
+                        Spacer()
+                        chevron("chevron.right")
+                    }
+                    .frame(width: 180 + 2 * 52)
+                }
                 .padding(.vertical, 28)
 
                 Text(finished ? "Session complete" : phase.label)
@@ -188,5 +199,19 @@ struct BreathingView: View {
                 elapsed = min(Date().timeIntervalSince(startedAt), durationSeconds)
             }
         }
+    }
+}
+
+extension BreathingView {
+    /// Goes to the other exercise (there are two, so left and right both switch).
+    fileprivate func chevron(_ icon: String) -> some View {
+        let other = BreathingTechnique.allCases.first { $0 != technique } ?? technique
+        return Button { switchTo(other) } label: {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(Brand.subtext)
+                .frame(width: 36, height: 36).background(Brand.quiet, in: Circle())
+                .overlay(Circle().stroke(Brand.controlEdge, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help(other.title)
     }
 }

@@ -46,7 +46,7 @@ struct DialerView: View {
             AircallPane(width: 360)
                 .overlay {
                     if let t = breathing {
-                        BreathingView(technique: t) { breathing = nil }
+                        BreathingView(technique: t, close: { breathing = nil }, switchTo: { breathing = $0 })
                             .id(t)
                             .transition(.opacity)
                     }
@@ -117,13 +117,11 @@ private struct TopBar: View {
                     .buttonStyle(.borderless).help("Reload list")
             }
             if let listError { Text(listError).font(.caption).foregroundStyle(.orange).lineLimit(1) }
-            Menu {
-                ForEach(BreathingTechnique.allCases) { t in Button(t.menuLabel) { breathing = t } }
-            } label: {
+            Button { breathing = breathing == nil ? .relaxing : nil } label: {
                 Label("Breathe", systemImage: "wind")
             }
-            .menuStyle(.borderlessButton).fixedSize()
-            .help("Breathing exercise: 4-7-8 or box breathing")
+            .buttonStyle(BrandQuietButton()).fixedSize()
+            .help("Breathing exercise over the phone panel. Arrows beside the circle switch 4-7-8 and box.")
             Spacer(minLength: 8)
             // Narrow window: drop words before anything wraps. Every variant is one line.
             ViewThatFits(in: .horizontal) {
