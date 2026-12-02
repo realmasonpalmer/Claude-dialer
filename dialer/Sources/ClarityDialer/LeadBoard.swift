@@ -31,6 +31,10 @@ struct LeadBoard: View {
     @AppStorage("boardFields2") private var fieldsRaw = "title,company,state,email,phone,industry"
     @AppStorage("boardHiddenColumns") private var hiddenRaw = ""
     @State private var open: Lead?
+    @State private var search = ""
+    @State private var found: [Lead] = []
+    @State private var searching = false
+    @State private var searchTask: Task<Void, Never>?
     @State private var dropTarget: String?
     /// The card a dragged card is over: the cards from there down slide out of the way.
     @State private var hoverCard: String?
@@ -49,10 +53,63 @@ struct LeadBoard: View {
         return cols
     }
 
+    private var searchBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Brand.muted)
+                TextField("Search all of Salesforce", text: $search)
+                    .textFieldStyle(.plain)
+                    .onSubmit { runSearch() }
+                    .onChange(of: search) { _, _ in
+                        searchTask?.cancel()
+                        searchTask = Task { try? await Task.sleep(nanoseconds: 400_000_000); if !Task.isCancelled { runSearch() } }
+                    }
+                if searching { ProgressView().controlSize(.small) }
+                if !search.isEmpty { Button { search = ""; found = [] } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Brand.muted) }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+            if !found.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(found, id: \.id) { l in
+                        Button {
+                            session.bring(l); open = l; search = ""; found = []
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(l.name).font(.callout.weight(.semibold))
+                                Text([l.object == .contact ? "Contact" : "Lead", l.company, l.status].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(Brand.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.horizontal, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+            } else if !searching, search.trimmingCharacters(in: .whitespaces).count >= 2, searchTask != nil {
+                Text("No one found").font(.caption).foregroundStyle(Brand.muted)
+            }
+        }
+    }
+
+    private func runSearch() {
+        let q = search
+        guard q.trimmingCharacters(in: .whitespaces).count >= 2 else { found = []; return }
+        searching = true
+        Task {
+            let r = (try? await Salesforce.search(q)) ?? []
+            if q == search { found = r }
+            searching = false
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            searchBar.padding(.horizontal, 14).padding(.top, 10)
             ListPicker(lists: lists, reloadLists: reloadLists)
-                .padding(.horizontal, 14).padding(.top, 10)
+                .padding(.horizontal, 14).padding(.top, 8)
             HStack {
                 Text("Board").font(.headline)
                 Text("\(calledToday) called today").font(.caption.monospacedDigit()).foregroundStyle(Brand.teal)

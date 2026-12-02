@@ -153,6 +153,29 @@ enum Salesforce {
         let ids: [String] = ((json?["records"] as? [[String: Any]]) ?? []).compactMap { record in
             ((record["columns"] as? [[String: Any]]) ?? []).first { ($0["fieldNameOrPath"] as? String) == "Id" }?["value"] as? String
         }
+        return try await leads(ids: ids, object: view.object)
+    }
+
+    /// Searches all of Salesforce (Leads and Contacts) by name, email, phone or company.
+    static func search(_ text: String) async throws -> [Lead] {
+        let reserved = Set("?&|!{}[]()^~*:\\\"'+-")
+        let term = String(text.trimmingCharacters(in: .whitespaces).map { reserved.contains($0) ? "\\\($0)" : "\($0)" }.joined())
+        guard term.count >= 2 else { return [] }
+        let q = "FIND {\(term)} IN ALL FIELDS RETURNING Lead(Id), Contact(Id) LIMIT 25"
+        var c = URLComponents(); c.queryItems = [URLQueryItem(name: "q", value: q)]
+        let json = try await call("GET", "/services/data/\(apiVersion)/search/?\(c.percentEncodedQuery ?? "")") as? [String: Any]
+        var leadIDs: [String] = [], contactIDs: [String] = []
+        for r in (json?["searchRecords"] as? [[String: Any]]) ?? [] {
+            guard let id = r["Id"] as? String else { continue }
+            if ((r["attributes"] as? [String: Any])?["type"] as? String) == "Contact" { contactIDs.append(id) } else { leadIDs.append(id) }
+        }
+        let a = leadIDs.isEmpty ? [] : try await leads(ids: leadIDs, object: .lead)
+        let b = contactIDs.isEmpty ? [] : try await leads(ids: contactIDs, object: .contact)
+        return a + b
+    }
+
+    static func leads(ids: [String], object: SFObject) async throws -> [Lead] {
+        let view = (object: object, x: 0)
         let statusField = try await self.statusField(view.object)
         let fields = view.object == .lead
             ? "Id, Name, FirstName, Company, Title, Phone, MobilePhone, City, State, DoNotCall, Email, Industry"

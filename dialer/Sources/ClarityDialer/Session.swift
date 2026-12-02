@@ -666,6 +666,16 @@ final class Session {
     }
 
     /// Jump to someone on the list (clicking their card on the board). Only between calls.
+    /// Someone found by search: put them on the list next and show them.
+    func bring(_ lead: Lead) {
+        if !queue.contains(where: { $0.id == lead.id }) {
+            skipped.removeAll { $0.id == lead.id }
+            queue.insert(lead, at: min(index, queue.count))
+            Log.add("board", "\(lead.name) added from search")
+        }
+        jump(to: lead.id)
+    }
+
     func jump(to leadID: String) {
         guard [.ready, .finished].contains(state) || isCountdown else { return }
         // Someone the list skipped (not due yet, outside their hours, already called...): clicking
