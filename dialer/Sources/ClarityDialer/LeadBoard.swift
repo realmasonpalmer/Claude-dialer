@@ -167,7 +167,7 @@ struct LeadBoard: View {
     private func card(_ lead: Lead) -> some View {
         face(lead, ghost: false)
             .contentShape(Rectangle())
-            .onTapGesture { open = lead }
+            .onTapGesture { session.jump(to: lead.id); open = lead }
             // While dragging: a copy of the card follows the mouse, see-through so the columns show beneath.
             .draggable(lead.id) {
                 face(lead, ghost: true)
