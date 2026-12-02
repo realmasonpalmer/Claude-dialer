@@ -29,6 +29,8 @@ struct LeadBoard: View {
     @AppStorage("boardFields2") private var fieldsRaw = "title,company,state,email,phone,industry"
     @AppStorage("boardHiddenColumns") private var hiddenRaw = ""
     @State private var open: Lead?
+    @State private var showCalendar = false
+    @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
     @State private var dropTarget: String?
     /// The card a dragged card is over: the cards from there down slide out of the way.
     @State private var hoverCard: String?
@@ -53,6 +55,9 @@ struct LeadBoard: View {
                 Text("Board").font(.headline)
                 Text("\(calledToday) called today").font(.caption.monospacedDigit()).foregroundStyle(Brand.teal)
                 Spacer()
+                Button { showCalendar.toggle() } label: { Image(systemName: "calendar") }
+                    .buttonStyle(.borderless)
+                    .help("Oliver's calendar (Calendly), filled in with the person on screen")
                 options
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
@@ -89,6 +94,36 @@ struct LeadBoard: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: open?.id)
+        // Calendly over the board, with the person on screen's name and email already filled in.
+        .overlay {
+            if showCalendar, let url = calendlyLink {
+                VStack(spacing: 8) {
+                    HStack {
+                        Label("Book a meeting", systemImage: "calendar").font(.headline)
+                        Spacer()
+                        Button { showCalendar = false } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+                    }
+                    WebPage(url: url).clipShape(RoundedRectangle(cornerRadius: 8)).id(url)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Brand.navy)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showCalendar)
+    }
+
+    private var calendlyLink: URL? {
+        guard var c = URLComponents(string: calendlyURL.trimmingCharacters(in: .whitespaces)) else { return nil }
+        if let l = session.lead {
+            var q = c.queryItems ?? []
+            q.append(URLQueryItem(name: "name", value: l.name))
+            if let e = l.email, !e.isEmpty { q.append(URLQueryItem(name: "email", value: e)) }
+            c.queryItems = q
+        }
+        return c.url
     }
 
     private var visible: [String] { allColumns.filter { !hidden.contains($0) } }

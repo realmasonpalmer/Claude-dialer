@@ -22,6 +22,7 @@ private struct ConnectionsTab: View {
     @State private var numbers: [Aircall.Number] = []
     @State private var users: [Aircall.User] = []
     @State private var acStatus = ""
+    @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
     @State private var anthropicKey = Keychain.read(.anthropic) ?? ""
     @State private var claudeStatus = CallReview.hasKey ? "Saved" : "Off"
 
@@ -84,6 +85,11 @@ private struct ConnectionsTab: View {
             } header: { Text("Aircall") } footer: {
                 Text("Aircall > Integrations > API Keys. Sign in to the Aircall phone on the right of the dialer once; calls ring there.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                TextField("Calendly link", text: $calendlyURL)
+            } header: { Text("Booking calendar") } footer: {
+                Text("Opens from the calendar button on the board, with the person's name and email filled in.")
             }
             Section {
                 SecureField("Anthropic API key", text: $anthropicKey)
