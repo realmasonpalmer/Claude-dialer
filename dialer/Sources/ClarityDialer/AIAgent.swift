@@ -14,7 +14,7 @@ final class AIAgent {
     private var lead: Lead?
 
     nonisolated static let model = "gpt-realtime"
-    nonisolated static let voices = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
+    nonisolated static let voices = ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
 
     /// Someone picked up: start talking.
     func start(lead: Lead?, settings: OutboundSettings, script: String, force: Bool = false) {
@@ -32,7 +32,7 @@ final class AIAgent {
             do {
                 let t0 = Date()
                 Log.add("openai", "asking OpenAI for a short-lived key")
-                let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "marin"
+                let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
                 let secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice)
                 Log.add("openai", "got the short-lived key in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s (\(secret.prefix(6))…)")
                 if let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") {
