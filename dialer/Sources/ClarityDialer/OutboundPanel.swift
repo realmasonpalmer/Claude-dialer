@@ -92,6 +92,13 @@ struct OutboundPanel: View {
             check("Call Twice", $store.settings.callTwice, "If they don't pick up, call once more right away.")
             check("Mobile Only", $store.settings.mobileOnly, "Skip anyone with no Mobile in Salesforce.")
             check("Use AI Agent for Calling", $store.settings.useAIAgent, "When someone picks up, OpenAI's voice agent runs your script on the call. You hear both sides; Take over puts you back on.")
+            Picker("AI voice", selection: Binding(
+                get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "cedar" },
+                set: { store.settings.agentVoice = $0 })) {
+                ForEach(AIAgent.voices, id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            .controlSize(.small).frame(maxWidth: 200)
+            .help("The voice the AI agent talks in on calls.")
             Button { editingAI = true } label: { Label("AI SDR Script / Instructions", systemImage: "text.bubble") }
                 .buttonStyle(.bordered).controlSize(.small)
                 .help("Your own instructions for the AI agent, like a project's instructions.")
