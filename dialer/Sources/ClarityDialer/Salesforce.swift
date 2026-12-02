@@ -427,6 +427,15 @@ enum Salesforce {
 
     private static var labelCache: [SFObject: [(String, String)]] = [:]
 
+    /// A sequence text sent without a call, logged as a completed Task so Salesforce shows it.
+    static func logText(leadID: String, step day: Int, body: String) async throws {
+        let today = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate, .withDashSeparatorInDate])
+        _ = try await call("POST", "/services/data/\(apiVersion)/sobjects/Task", body: [
+            "WhoId": leadID, "Subject": "Text: Day \(day) follow-up", "Status": "Completed",
+            "ActivityDate": today, "Description": body,
+        ])
+    }
+
     static func recordURL(_ id: String) -> URL? {
         Keychain.read(.sfInstance).flatMap { URL(string: "\($0)/\(id)") }
     }

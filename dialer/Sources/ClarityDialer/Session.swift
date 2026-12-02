@@ -147,6 +147,7 @@ final class Session {
             queue = Rules.order(callable, settings, history)
             index = 0
             go(queue.isEmpty ? .finished : .ready)
+            if isLive { startSequenceTexts() }
             leadShown()
         } catch {
             message = error.localizedDescription
@@ -714,7 +715,62 @@ final class Session {
         store.attempts(for: lead.id).filter { Calendar.current.isDateInToday($0.dialedAt) }
     }
 
-    func textSentToday(_ lead: Lead) -> Bool { today(lead).contains(where: \.textSent) }
+    func textSentToday(_ lead: Lead) -> Bool {
+        today(lead).contains(where: \.textSent) || Self.sequenceTextSent(lead, on: Date())
+    }
+
+    // MARK: Sequence texts (sent on their day, called or not)
+
+    private var textTimer: Timer?
+
+    /// Checks now and every 15 minutes while the app is open.
+    private func startSequenceTexts() {
+        textTimer?.invalidate()
+        textTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { _ in
+            Task { @MainActor [weak self] in await self?.sendDueSequenceTexts() }
+        }
+        Task { await sendDueSequenceTexts() }
+    }
+
+    /// Day 3's text (and every later step's) goes out on its day even if nobody calls them:
+    /// Leads only, during their calling hours, once per step, never Do Not Call or done.
+    /// Day 1's text still goes after the first call, since there's no first touch before it.
+    func sendDueSequenceTexts() async {
+        guard isLive, let from = settings.textNumberID ?? settings.fromNumberID else { return }
+        let people = queue + skipped.map(\.lead)
+        for lead in people {
+            guard lead.object == .lead, !lead.doNotCall, let mobile = lead.mobile.nonBlank,
+                  !history.isFinished(lead.id), !textSentToday(lead),
+                  case .due(let step, _) = settings.cadence.plan(callDates: history.dates(lead.id)), step >= 1,
+                  settings.cadence.steps.indices.contains(step),
+                  let body = settings.cadence.steps[step].text?.trimmed, !body.isEmpty,
+                  !Self.stepTextSent(lead, step: step) else { continue }
+            if let zone = lead.zone {
+                let h = zone.hour(at: Date())
+                guard h >= settings.startHour, h < settings.endHour else { continue }
+            }
+            let text = Merge.fill(body, lead: lead, rep: settings.repName)
+            do {
+                try await phone.sendText(text, to: mobile, from: from)
+                Self.markStepText(lead, step: step)
+                Log.add("text", "\(lead.name): Day \(settings.cadence.steps[step].day) text sent without a call")
+                try? await Salesforce.logText(leadID: lead.id, step: settings.cadence.steps[step].day, body: text)
+            } catch {
+                Log.add("text", "\(lead.name): Day \(settings.cadence.steps[step].day) text failed: \(error.localizedDescription)")
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private static func stepKey(_ lead: Lead, _ step: Int) -> String { "seqText-\(History.key(lead.id))-\(step)" }
+    private static func stepTextSent(_ lead: Lead, step: Int) -> Bool { UserDefaults.standard.object(forKey: stepKey(lead, step)) != nil }
+    private static func markStepText(_ lead: Lead, step: Int) {
+        UserDefaults.standard.set(Date(), forKey: stepKey(lead, step))
+        UserDefaults.standard.set(Date(), forKey: "seqTextDay-\(History.key(lead.id))")
+    }
+    static func sequenceTextSent(_ lead: Lead, on day: Date) -> Bool {
+        (UserDefaults.standard.object(forKey: "seqTextDay-\(History.key(lead.id))") as? Date).map { Calendar.current.isDate($0, inSameDayAs: day) } ?? false
+    }
 
     func linkedInSentToday(_ lead: Lead) -> Bool {
         linkedInDone.contains(History.key(lead.id)) || today(lead).contains(where: \.linkedInSent)
