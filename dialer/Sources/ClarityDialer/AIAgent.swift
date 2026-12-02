@@ -13,7 +13,9 @@ final class AIAgent {
     private(set) var status = ""
     private var lead: Lead?
 
-    nonisolated static let model = "gpt-realtime"
+    nonisolated static let model = "gpt-live-1.1"
+    /// Used if OpenAI turns down the main model name.
+    nonisolated static let backupModel = "gpt-realtime"
     nonisolated static let voices = ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
 
     /// Someone picked up: start talking.
@@ -33,7 +35,13 @@ final class AIAgent {
                 let t0 = Date()
                 Log.add("openai", "asking OpenAI for a short-lived key")
                 let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
-                let secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice)
+                var secret: String
+                do {
+                    secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice, model: Self.model)
+                } catch let e as NSError where e.code == 400 && e.localizedDescription.contains("model") {
+                    Log.add("openai", "\(Self.model) was turned down: trying \(Self.backupModel)")
+                    secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice, model: Self.backupModel)
+                }
                 Log.add("openai", "got the short-lived key in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s (\(secret.prefix(6))…)")
                 if let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") {
                     fail(err)
@@ -111,7 +119,7 @@ final class AIAgent {
 
     // MARK: OpenAI
 
-    nonisolated static func clientSecret(key: String, instructions: String, voice: String) async throws -> String {
+    nonisolated static func clientSecret(key: String, instructions: String, voice: String, model: String) async throws -> String {
         let tool: [String: Any] = [
             "type": "function", "name": "book_meeting",
             "description": "Books a 30 minute meeting with Oliver at one of the open times.",
@@ -135,7 +143,7 @@ final class AIAgent {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        await Log.add("openai", "client_secrets HTTP \(code)\(code == 200 ? "" : ": " + String(decoding: data.prefix(400), as: UTF8.self))")
+        await Log.add("openai", "client_secrets (\(model)) HTTP \(code)\(code == 200 ? "" : ": " + String(decoding: data.prefix(400), as: UTF8.self))")
         guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let v = (j["value"] as? String) ?? ((j["client_secret"] as? [String: Any])?["value"] as? String) else {
             throw NSError(domain: "OpenAI", code: code, userInfo: [NSLocalizedDescriptionKey: "OpenAI \(code): \(String(decoding: data.prefix(300), as: UTF8.self))"])
