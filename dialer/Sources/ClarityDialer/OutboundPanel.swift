@@ -93,6 +93,13 @@ struct OutboundPanel: View {
             check("Mobile Only", $store.settings.mobileOnly, "Skip anyone with no Mobile in Salesforce.")
             check("Use AI Agent for Calling", $store.settings.useAIAgent, "When someone picks up, OpenAI's voice agent runs your script on the call. You hear both sides; Take over puts you back on.")
             check("Office background sound", $store.settings.officeAmbience, "Quiet, muffled office chatter under the AI voice. Only the other person hears it.")
+            HStack(spacing: 6) {
+                Text("Mic movement").font(.callout)
+                Slider(value: $store.settings.micMovement, in: 0...2, step: 0.25).frame(maxWidth: 140)
+                Text(store.settings.micMovement == 0 ? "Off" : "±\(String(format: "%.1f", 1.5 * store.settings.micMovement)) dB")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+            }
+            .help("Natural mic-distance changes on the AI voice: slow drift plus an occasional small dip, with a touch less treble when quieter. 0 = off.")
             Picker("AI voice", selection: Binding(
                 get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "meridian" },
                 set: { store.settings.agentVoice = $0 })) {

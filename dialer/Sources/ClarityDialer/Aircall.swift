@@ -516,19 +516,47 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             ambience: null, amb: null,
             mixAmbience: function (aiTrack) {
               var self = this;
-              if (!self.ambience) { dbg('ambience', 'off'); return aiTrack; }
+              var amount = self.micAmount || 0;
+              if (!self.ambience && amount <= 0) { dbg('ambience', 'off; mic movement off'); return aiTrack; }
               try {
                 var ctx2 = new (window.AudioContext || window.webkitAudioContext)();
                 if (ctx2.state === 'suspended') ctx2.resume();
                 var dest = ctx2.createMediaStreamDestination();
-                ctx2.createMediaStreamSource(new MediaStream([aiTrack])).connect(dest);
+                var state = { ctx: ctx2, stop: false, timers: [] };
+                self.amb = state;
+                var voice = ctx2.createMediaStreamSource(new MediaStream([aiTrack]));
+                if (amount > 0) {
+                  // Mic movement: a slow, smoothed random drift (±1.5 dB at 100%) plus an occasional
+                  // 3-4 dB dip, like leaning back from the mic. Quieter moments also lose a little
+                  // treble. Gain and filter changes only, so no added delay and no compression.
+                  var g = ctx2.createGain();
+                  var shelf = ctx2.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 3500; shelf.gain.value = 0;
+                  voice.connect(g); g.connect(shelf); shelf.connect(dest);
+                  var drift = 0, target = 0, dip = 0, dipUntil = 0, nextDip = ctx2.currentTime + 6 + Math.random() * 14;
+                  var tick = function () {
+                    if (state.stop) return;
+                    var now = ctx2.currentTime;
+                    if (Math.random() < 0.12) target = (Math.random() * 2 - 1) * 1.5 * amount; // new wander point now and then
+                    drift += (target - drift) * 0.08;                                            // ease toward it
+                    if (now >= nextDip && dip === 0) { dip = -(3 + Math.random()) * amount; dipUntil = now + 1 + Math.random() * 2.5; }
+                    if (dip !== 0 && now >= dipUntil) { dip = 0; nextDip = now + 8 + Math.random() * 22; }
+                    var db = drift + dip;
+                    var tc = dip !== 0 ? 0.5 : 0.8;
+                    g.gain.setTargetAtTime(Math.pow(10, db / 20), now, tc);
+                    shelf.gain.setTargetAtTime(Math.min(0, db) * 0.9, now, tc);
+                    state.timers.push(setTimeout(tick, 150 + Math.random() * 200));
+                  };
+                  tick();
+                  dbg('ambience', 'mic movement on: ±' + (1.5 * amount).toFixed(1) + ' dB drift, dips ' + (3 * amount).toFixed(1) + '-' + (4 * amount).toFixed(1) + ' dB');
+                } else {
+                  voice.connect(dest);
+                }
+                if (!self.ambience) return dest.stream.getAudioTracks()[0];
                 var lp = ctx2.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500;
                 var vol = ctx2.createGain(); vol.gain.value = self.ambienceGain;
                 lp.connect(vol); vol.connect(dest);
                 var bin = atob(self.ambience), bytes = new Uint8Array(bin.length);
                 for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                var state = { ctx: ctx2, stop: false, timers: [] };
-                self.amb = state;
                 ctx2.decodeAudioData(bytes.buffer, function (buf) {
                   var fade = 4, dur = buf.duration;
                   dbg('ambience', 'playing ' + dur.toFixed(0) + 's loop, low-pass 3500 Hz, gain ' + self.ambienceGain.toFixed(3) + ', 4s crossfade');
@@ -803,11 +831,11 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
 
     /// GPT-Live step 1: the phone builds a connection offer. Returns the SDP, or "ERR ...".
     /// `ambience`: background volume (0 = off).
-    func liveOffer(ambience: Double) async -> String {
+    func liveOffer(ambience: Double, micMovement: Double) async -> String {
         let b64 = ambience > 0 ? ambienceB64 : ""
         if ambience > 0 && b64.isEmpty { Log.add("ambience", "office-ambience.mp3 not found in the app") }
-        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; return await window.__clarityAI.prepare();"
-        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
+        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; window.__clarityAI.micAmount = m; return await window.__clarityAI.prepare();"
+        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience, "m": micMovement], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
         catch { return "ERR \(error.localizedDescription)" }
     }
 
