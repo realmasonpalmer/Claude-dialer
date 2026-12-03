@@ -178,8 +178,8 @@ enum Salesforce {
         let view = (object: object, x: 0)
         let statusField = try await self.statusField(view.object)
         let fields = view.object == .lead
-            ? "Id, Name, FirstName, Company, Title, Phone, MobilePhone, City, State, DoNotCall, Email, Industry"
-            : "Id, Name, FirstName, Account.Name, Title, Phone, MobilePhone, MailingCity, MailingState, DoNotCall, Email, Account.Industry"
+            ? "Id, Name, FirstName, Company, Title, Phone, MobilePhone, City, State, DoNotCall, Email, Industry, Website"
+            : "Id, Name, FirstName, Account.Name, Title, Phone, MobilePhone, MailingCity, MailingState, DoNotCall, Email, Account.Industry, Account.Website"
         var byID: [String: Lead] = [:]
         // LinkedIn is a custom field; orgs without it just don't get profile links.
         var linkedInField: String? = view.object == .lead ? "Linkedin__c" : "LinkedIn__c"
@@ -224,7 +224,8 @@ enum Salesforce {
                     doNotCall: (r["DoNotCall"] as? Bool) ?? false,
                     linkedIn: linkedInField.flatMap { r[$0] as? String },
                     email: r["Email"] as? String,
-                    industry: (r["Industry"] as? String) ?? ((r["Account"] as? [String: Any])?["Industry"] as? String))
+                    industry: (r["Industry"] as? String) ?? ((r["Account"] as? [String: Any])?["Industry"] as? String),
+                    website: (r["Website"] as? String) ?? ((r["Account"] as? [String: Any])?["Website"] as? String))
             }
         }
         return ids.compactMap { byID[History.key($0)] }

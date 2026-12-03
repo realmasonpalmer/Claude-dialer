@@ -209,6 +209,8 @@ final class Session {
         task = Task { [weak self] in
             guard let self else { return }
             do {
+                await self.researchIfNeeded(lead)
+                guard !Task.isCancelled else { return }
                 Log.add("call", "dialing \(lead.name) \(number)\(isRedial ? " (call twice: 2nd dial)" : "")")
                 // Right after a call, Aircall can still have the line busy for a few seconds (wrap-up):
                 // keep trying for ~20 s instead of giving up on the second call.
@@ -229,6 +231,26 @@ final class Session {
             }
             await watch(user: user, number: from, since: a.dialedAt)
         }
+    }
+
+    /// The picked AI instructions say "research first" and we don't know who to ask for:
+    /// read the firm's website and fill in the first name before dialing.
+    private func researchIfNeeded(_ lead: Lead) async {
+        guard settings.useAIAgent, settings.currentAgentPrompt?.researchFirst == true,
+              lead.firstName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        var found = WebsiteReader.saved(lead.id)
+        if found == nil {
+            message = "Looking up who to ask for at \(lead.company)..."
+            found = await WebsiteReader.research(lead)
+            if let f = found { WebsiteReader.save(f, for: lead.id) }
+            message = nil
+        }
+        guard let f = found else {
+            Log.add("research", "\(lead.company): no name found, the AI will ask the front desk")
+            return
+        }
+        Log.add("research", "\(lead.company): ask for \(f.fullName) (\(f.title)) from \(f.source)")
+        if let i = queue.firstIndex(where: { $0.id == lead.id }) { queue[i].firstName = f.firstName }
     }
 
     private var isCountdown: Bool { if case .countdown = state { return true } else { return false } }

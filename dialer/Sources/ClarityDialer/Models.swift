@@ -23,6 +23,7 @@ struct Lead: Identifiable, Codable, Hashable, Sendable {
     var linkedIn: String? = nil
     var email: String? = nil
     var industry: String? = nil
+    var website: String? = nil
 
     /// Mobile first, then Phone.
     var dialNumber: String? { mobile.nonBlank ?? phone.nonBlank }
@@ -213,7 +214,16 @@ struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
     var body: String
+    /// Before dialing someone with no first name, read their firm's website for the right person.
+    var researchFirst = false
     init(name: String, body: String) { self.name = name; self.body = body }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? c.decode(String.self, forKey: .name)) ?? "Instructions"
+        body = (try? c.decode(String.self, forKey: .body)) ?? ""
+        researchFirst = (try? c.decodeIfPresent(Bool.self, forKey: .researchFirst)) ?? false
+    }
 }
 
 private enum LegacyKeys: String, CodingKey { case agentPrompt }

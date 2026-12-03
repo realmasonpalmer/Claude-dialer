@@ -155,8 +155,9 @@ final class AIAgent {
         let say = DateFormatter(); say.dateFormat = "EEEE MMM d, h:mm a"
         let times = slots.isEmpty ? "(none found: offer to have Oliver email times)"
             : slots.map { "- \(say.string(from: $0)) (start: \(iso.string(from: $0)))" }.joined(separator: "\n")
+        let noName = (lead?.firstName.trimmingCharacters(in: .whitespaces) ?? "").isEmpty
         return """
-        \(body)
+        \(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
 
         Their email on file from Salesforce: \((lead?.email).flatMap { $0.isEmpty ? nil : $0 } ?? "none, so ask for it and spell it back")
         To confirm it, read it back and ask "Is that still the best email?" Use it unless they give a new one.

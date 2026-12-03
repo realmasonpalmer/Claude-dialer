@@ -199,6 +199,7 @@ struct AIPromptSets: View {
     @Environment(Store.self) private var store
     var body: some View {
         @Bindable var store = store
+        VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
             Picker("Using", selection: Binding(
                 get: { store.settings.currentAgentPrompt?.id },
@@ -222,6 +223,15 @@ struct AIPromptSets: View {
                 store.settings.selectedAgentPromptID = store.settings.agentPrompts.first?.id
             }
             .disabled(store.settings.agentPrompts.count < 2)
+        }
+        Toggle("Research first: if there's no first name, read the firm's website to find who to ask for before dialing. If nothing is found, the AI asks the front desk.", isOn: Binding(
+            get: { store.settings.currentAgentPrompt?.researchFirst ?? false },
+            set: { on in
+                if let i = store.settings.agentPrompts.firstIndex(where: { $0.id == store.settings.currentAgentPrompt?.id }) {
+                    store.settings.agentPrompts[i].researchFirst = on
+                }
+            }))
+            .font(.caption)
         }
     }
     private func add(_ body: String, name: String) {
