@@ -917,7 +917,18 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     /// AI calls: the rep's mic is off on the call until they take over (the AI voice is a separate
     /// track, so it still goes out). Applies to the call now and to the next call's mic.
     func muteRep(_ on: Bool) async {
-        let js = "window.__clarityRepMuted = " + (on ? "true" : "false") + "; var c = window.__clarityCall || {}; if (c.mic) c.mic.enabled = " + (on ? "false" : "true") + "; return c.mic ? 'mic ' + (c.mic.enabled ? 'on' : 'off') : 'no call yet';"
+        // Aircall can turn its own mic track back on when the call connects, so while muted we
+        // keep forcing it off every quarter second (only the mic: the AI's voice is a separate track).
+        let js = """
+        window.__clarityRepMuted = \(on);
+        clearInterval(window.__clarityMuteT);
+        if (\(on)) window.__clarityMuteT = setInterval(function () {
+          var m = (window.__clarityCall || {}).mic;
+          if (m && m.enabled) { m.enabled = false; try { window.webkit.messageHandlers.clarity.postMessage({ kind: 'dbg', area: 'route', text: 'Aircall turned your mic back on: muted it again' }); } catch (e) {} }
+        }, 250);
+        var c = window.__clarityCall || {}; if (c.mic) c.mic.enabled = \(!on);
+        return c.mic ? 'mic ' + (c.mic.enabled ? 'on' : 'off') : 'no call yet';
+        """
         let r = try? await webView.callAsyncJavaScript(js, arguments: [:], in: callFrame, contentWorld: .page)
         Log.add("route", "your mic \(on ? "muted for the AI" : "back on") (\(r.map { "\($0)" } ?? "?"))")
     }
