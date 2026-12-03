@@ -511,6 +511,48 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 .then(function () { dbg('ai', 'connected to OpenAI, waiting for its voice'); return 'ok'; }, function (e) { dbg('ai', 'start failed: ' + e); self.stop(); return 'failed: ' + e; });
             },
             // GPT-Live: build the connection offer here; the app sends it to OpenAI with the key.
+            // Office background sound, mixed only into what the other person hears. The AI never hears
+            // it (its input is the other side's audio), and the rep hears the AI without it.
+            ambience: null, amb: null,
+            mixAmbience: function (aiTrack) {
+              var self = this;
+              if (!self.ambience) { dbg('ambience', 'off'); return aiTrack; }
+              try {
+                var ctx2 = new (window.AudioContext || window.webkitAudioContext)();
+                if (ctx2.state === 'suspended') ctx2.resume();
+                var dest = ctx2.createMediaStreamDestination();
+                ctx2.createMediaStreamSource(new MediaStream([aiTrack])).connect(dest);
+                var lp = ctx2.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500;
+                var vol = ctx2.createGain(); vol.gain.value = self.ambienceGain;
+                lp.connect(vol); vol.connect(dest);
+                var bin = atob(self.ambience), bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                var state = { ctx: ctx2, stop: false, timers: [] };
+                self.amb = state;
+                ctx2.decodeAudioData(bytes.buffer, function (buf) {
+                  var fade = 4, dur = buf.duration;
+                  dbg('ambience', 'playing ' + dur.toFixed(0) + 's loop, low-pass 3500 Hz, gain ' + self.ambienceGain.toFixed(3) + ', 4s crossfade');
+                  function play(at) {
+                    if (state.stop) return;
+                    var src = ctx2.createBufferSource(); src.buffer = buf;
+                    var g = ctx2.createGain();
+                    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + fade);
+                    g.gain.setValueAtTime(1, at + dur - fade); g.gain.linearRampToValueAtTime(0, at + dur);
+                    src.connect(g); g.connect(lp); src.start(at); src.stop(at + dur);
+                    var next = at + dur - fade;
+                    state.timers.push(setTimeout(function () { play(next); }, Math.max(0, (next - ctx2.currentTime - 2) * 1000)));
+                  }
+                  play(ctx2.currentTime + 0.05);
+                }, function (e) { dbg('ambience', 'could not decode: ' + e); });
+                return dest.stream.getAudioTracks()[0];
+              } catch (e) { dbg('ambience', 'mix failed, sending the AI voice alone: ' + e); return aiTrack; }
+            },
+            stopAmbience: function () {
+              var a = this.amb; this.amb = null;
+              if (!a) return;
+              a.stop = true; a.timers.forEach(clearTimeout);
+              try { a.ctx.close(); } catch (e) {}
+            },
             prepare: function () {
               var call = window.__clarityCall || {};
               var sender = callSender();
@@ -527,7 +569,8 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 var t = ev.track;
                 dbg('route', 'GPT-Live voice track arrived: ' + trackInfo(t));
                 t.addEventListener('unmute', function () { dbg('route', 'GPT-Live voice unmuted (audio flowing)'); });
-                sender.replaceTrack(t).then(function () { dbg('route', 'replaceTrack OK: the call now sends ' + trackInfo(sender.track)); },
+                var outTrack = self.mixAmbience(t);
+                sender.replaceTrack(outTrack).then(function () { dbg('route', 'replaceTrack OK: the call now sends ' + trackInfo(sender.track)); },
                   function (e) { dbg('route', 'replaceTrack FAILED: ' + e); post({ kind: 'ai', text: 'could not put the AI voice on the call: ' + e }); });
                 try { var a = new Audio(); a.autoplay = true; a.srcObject = new MediaStream([t]); self.audio = a;
                   var p = a.play(); if (p) p.then(function () { dbg('route', 'AI voice playing in your ears'); }, function (e) { dbg('route', 'local playback blocked: ' + e); }); } catch (e) {}
@@ -590,6 +633,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               this.live = false;
               try { if (this.audio) { this.audio.srcObject = null; } } catch (e) {}
               if (this.statsTimer) clearInterval(this.statsTimer);
+              this.stopAmbience();
               if (!quiet && this.pc) dbg('ai', 'stopped. counts: ' + JSON.stringify(this.counts));
               this.pc = null; this.audio = null; this.dc = null; this.statsTimer = null;
               return 'stopped';
@@ -751,10 +795,19 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
         }
     }
 
+    /// The office background clip, base64, loaded once.
+    private lazy var ambienceB64: String = {
+        guard let url = Bundle.main.url(forResource: "office-ambience", withExtension: "mp3"), let d = try? Data(contentsOf: url) else { return "" }
+        return d.base64EncodedString()
+    }()
+
     /// GPT-Live step 1: the phone builds a connection offer. Returns the SDP, or "ERR ...".
-    func liveOffer() async -> String {
-        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; return await window.__clarityAI.prepare();"
-        do { return (try await webView.callAsyncJavaScript(js, arguments: [:], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
+    /// `ambience`: background volume (0 = off).
+    func liveOffer(ambience: Double) async -> String {
+        let b64 = ambience > 0 ? ambienceB64 : ""
+        if ambience > 0 && b64.isEmpty { Log.add("ambience", "office-ambience.mp3 not found in the app") }
+        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; return await window.__clarityAI.prepare();"
+        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
         catch { return "ERR \(error.localizedDescription)" }
     }
 

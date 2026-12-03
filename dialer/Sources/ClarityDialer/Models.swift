@@ -135,6 +135,7 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     /// What the agent is told. {{Script}} = the script on screen; merge fields work.
     var agentPrompt = OutboundSettings.defaultAgentPrompt
     var agentVoice = "meridian"
+    var officeAmbience = true      // quiet office chatter under the AI voice
 
     static let defaultAgentPrompt = """
     You are calling {{FirstName}} at {{Company}} on behalf of {{Rep}} at Clarity Consulting. \
@@ -166,6 +167,7 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         useAIAgent = v(.useAIAgent, d.useAIAgent)
         agentPrompt = v(.agentPrompt, d.agentPrompt)
         agentVoice = v(.agentVoice, d.agentVoice)
+        officeAmbience = v(.officeAmbience, d.officeAmbience)
     }
 }
 

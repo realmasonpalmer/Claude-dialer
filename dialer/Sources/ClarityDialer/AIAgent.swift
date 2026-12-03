@@ -14,6 +14,9 @@ final class AIAgent {
     private var lead: Lead?
 
     nonisolated static let liveModel = "gpt-live-1.1"
+    /// Office background level. The clip averages about -30 dB and a phone voice about -20 dB,
+    /// so -20 dB here puts the chatter roughly 30 dB under the AI voice.
+    nonisolated static let ambienceGain = 0.1
     /// The helper model GPT-Live hands booking to (it runs the book_meeting tool).
     nonisolated static let backendModel = "gpt-6-luna"
     nonisolated static let model = "gpt-realtime"
@@ -38,7 +41,7 @@ final class AIAgent {
         Task {
             do {
                 let liveVoice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "meridian"
-                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead) {
+                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, ambience: settings.officeAmbience ? Self.ambienceGain : 0) {
                     Log.add("openai", "GPT-Live didn't connect (\(why)): hanging up. No backup model.")
                     fail(why)
                     _ = await AircallPhone.shared.hangUp()
@@ -138,8 +141,8 @@ final class AIAgent {
 
     /// GPT-Live over WebRTC: the phone makes the offer, the app sends it to /v1/live/sessions with
     /// the key (the key never goes into the web page), and hands back the answer. nil = connected.
-    private func startLive(key: String, prompt: String, voice: String, lead: Lead?) async -> String? {
-        let offer = await AircallPhone.shared.liveOffer()
+    private func startLive(key: String, prompt: String, voice: String, lead: Lead?, ambience: Double) async -> String? {
+        let offer = await AircallPhone.shared.liveOffer(ambience: ambience)
         if offer.hasPrefix("ERR") { return offer }
         let tool: [String: Any] = [
             "type": "function", "name": "book_meeting",

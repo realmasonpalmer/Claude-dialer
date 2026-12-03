@@ -14,6 +14,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$WORK/release/ClarityDialer" "$APP/Contents/MacOS/ClarityDialer"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp Resources/office-ambience.mp3 "$APP/Contents/Resources/office-ambience.mp3"
 # Sign with a certificate that stays the same on this Mac, so macOS remembers permissions
 # (control Chrome, microphone, Keychain) across updates. Reuses Live Coach's if it's here.
 CERT=""
