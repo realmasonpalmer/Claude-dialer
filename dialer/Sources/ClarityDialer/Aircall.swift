@@ -646,6 +646,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                   if (t === 'response.event' && m.event) {
                     var ne = m.event, nt = ne.type || '?';
                     if (/delta$/.test(nt)) { self.counts['backend ' + nt] = (self.counts['backend ' + nt] || 0) + 1; return; }
+                    if (nt === 'response.output_text.done') dbg('openai', 'backend said: ' + String(ne.text || '').slice(0, 300));
                     dbg('openai', 'backend ' + nt + (ne.item ? ' item=' + ne.item.type + (ne.item.name ? ' ' + ne.item.name : '') : ''));
                     if (nt === 'response.output_item.done' && ne.item && ne.item.type === 'function_call')
                       post({ kind: 'aiTool', name: ne.item.name, id: ne.item.call_id, args: ne.item.arguments });
