@@ -126,9 +126,31 @@ final class AIAgent {
         """
     }
 
+    /// Who the AI says is calling. The script (or AI instructions) names them, like "this is Kevin".
+    /// That name fills {{Rep}} on AI calls. No name found: the rep's own name.
+    nonisolated static func callerName(script: String, prompt: String) -> String? {
+        let skip: Set<String> = ["Clarity", "Consulting", "Calling", "The", "A", "An", "AI", "Oliver", "Not", "Just", "Your", "Our"]
+        let pattern = #"\b(?:[Tt]his is|[Mm]y name is|[Mm]y name's|I'm|I am|[Yy]ou are|[Yy]ou're|[Ii]t's)\s+([A-Z][a-zA-Z]+)"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        for text in [script, prompt] {
+            let ns = text as NSString
+            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                let name = ns.substring(with: m.range(at: 1))
+                if !skip.contains(name) { return name }
+            }
+        }
+        return nil
+    }
+
+    /// The name to use for {{Rep}} when the AI is the one calling.
+    nonisolated static func aiRep(settings: OutboundSettings, scriptBody: String) -> String {
+        callerName(script: scriptBody, prompt: settings.agentPrompt) ?? settings.repName
+    }
+
     nonisolated static func instructions(settings: OutboundSettings, lead: Lead?, script: String, slots: [Date]) -> String {
+        let rep = callerName(script: script, prompt: settings.agentPrompt) ?? settings.repName
         let body = Merge.fill(settings.agentPrompt.replacingOccurrences(of: "{{Script}}", with: script, options: .caseInsensitive),
-                              lead: lead, rep: settings.repName)
+                              lead: lead, rep: rep)
         let iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd'T'HH:mm"
         let say = DateFormatter(); say.dateFormat = "EEEE MMM d, h:mm a"
         let times = slots.isEmpty ? "(none found: offer to have Oliver email times)"

@@ -317,7 +317,7 @@ final class Session {
     /// Sends the call so far to the coach for one thing to say next.
     /// Debug panel: start the AI on this call even if the checkbox is off.
     func startAgentNow() {
-        AIAgent.shared.start(lead: lead, settings: settings, script: store.script?.render(for: lead, rep: settings.repName) ?? "", force: true)
+        AIAgent.shared.start(lead: lead, settings: settings, script: aiScript(), force: true)
     }
 
     func askCoach() {
@@ -421,10 +421,18 @@ final class Session {
         }
     }
 
+    /// The script for the AI: {{Rep}} is the caller the script names (like Kevin), not you.
+    private func aiScript() -> String {
+        guard let sc = store.script else { return "" }
+        let rep = AIAgent.aiRep(settings: settings, scriptBody: sc.body)
+        Log.add("ai", "caller name for {{Rep}}: \(rep)")
+        return sc.render(for: lead, rep: rep)
+    }
+
     private func gateHuman(_ why: String) {
         closeGate()
         Log.add("ai", "gate: human (\(why)) -> starting the AI")
-        AIAgent.shared.start(lead: lead, settings: settings, script: store.script?.render(for: lead, rep: settings.repName) ?? "")
+        AIAgent.shared.start(lead: lead, settings: settings, script: aiScript())
     }
 
     private func voicemailHeard(_ text: String) {
