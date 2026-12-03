@@ -43,6 +43,7 @@ final class AIAgent {
         hasSpoken = false
         onCallSince = standby ? nil : Date()
         themTurns = 0
+        if !standby { watchSilence() }
         AICallLog.shared.begin(lead: lead, settings: settings)
         status = "Agent starting…"
         Task {
@@ -68,11 +69,46 @@ final class AIAgent {
 
     private var hangUpTask: Task<Void, Never>?
 
+    // MARK: Dead air (the line goes quiet after the AI spoke)
+
+    private var silenceTask: Task<Void, Never>?
+    private var lastLineAt = Date()
+    private var checkIns = 0
+
+    /// Nobody has said anything for a while after the AI spoke: check they're still there
+    /// (at 10 s and 25 s of quiet), unless they put us on hold. After 90 s of quiet, hang up.
+    private func watchSilence() {
+        silenceTask?.cancel()
+        lastLineAt = Date()
+        checkIns = 0
+        silenceTask = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled, self.active, !self.standby else { return }
+                guard self.hasSpoken, self.hangUpTask == nil else { continue }
+                let quiet = Date().timeIntervalSince(self.lastLineAt)
+                if quiet >= 90 {
+                    Log.add("ai", "90 s of silence on the line -> hanging up")
+                    _ = await AircallPhone.shared.hangUp()
+                    return
+                }
+                let due = self.checkIns == 0 ? 10.0 : self.checkIns == 1 ? 25.0 : .infinity
+                guard quiet >= due else { continue }
+                self.checkIns += 1
+                Log.add("ai", "\(Int(quiet)) s of silence -> checking they're still there")
+                _ = await AircallPhone.shared.instructAgent(self.checkIns == 1
+                    ? "The line has gone quiet for about 10 seconds. If they said they'd put you on hold, transfer you or asked you to wait, say nothing and keep waiting. Otherwise ask, briefly and casually, if they're still there, like \"Hey, you still there?\" Then stop and listen."
+                    : "Still quiet. If you're on hold, keep waiting silently. Otherwise say one short line like \"Hello? Sounds like I might've lost you.\" Then stop and listen.")
+            }
+        }
+    }
+
     /// A finished line of the call ("AI: ..." or "Them: ..."). When the AI says goodbye, hang up
     /// a moment later (the call then ends like any other, and auto-dial moves on).
     func heard(_ line: String) {
         guard active else { return }
-        if line.hasPrefix("Them:") { themTurns += 1 }
+        lastLineAt = Date()
+        if line.hasPrefix("Them:") { themTurns += 1; checkIns = 0 }
         if line.hasPrefix("AI:") {
             hasSpoken = true
             guard Self.isGoodbye(String(line.dropFirst(3))) else { hangUpTask?.cancel(); hangUpTask = nil; return }
@@ -111,12 +147,14 @@ final class AIAgent {
         guard active, standby else { return }
         standby = false
         onCallSince = Date()
+        watchSilence()
         Log.add("ai", "standby over: AI on the call now\(speak ? ", saying hello" : "")")
         Task { await AircallPhone.shared.releaseAgent(speak: speak) }
     }
 
     func stop() {
         hangUpTask?.cancel(); hangUpTask = nil
+        silenceTask?.cancel(); silenceTask = nil
         guard active else { return }
         active = false
         if standby {
