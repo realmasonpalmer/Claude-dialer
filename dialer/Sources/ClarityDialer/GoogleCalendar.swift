@@ -1,0 +1,98 @@
+import CryptoKit
+import Foundation
+
+/// Books meetings straight onto Oliver's Google Calendar (the rep signs in once with an account
+/// that can edit it). Google emails the invite, with a Google Meet link, to the prospect.
+enum GoogleCalendar {
+    static let calendarID = "oliver@clarityconsulting.io"
+    static var isConnected: Bool { Keychain.read(.googleRefresh) != nil }
+
+    struct GError: LocalizedError { let message: String; var errorDescription: String? { message } }
+
+    @MainActor
+    static func signIn(clientID: String, secret: String) async throws {
+        var bytes = [UInt8](repeating: 0, count: 48)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let verifier = Data(bytes).base64URL
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+        var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        c.queryItems = [
+            .init(name: "response_type", value: "code"),
+            .init(name: "client_id", value: clientID),
+            .init(name: "redirect_uri", value: LoopbackLogin.redirectURI),
+            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events"),
+            .init(name: "access_type", value: "offline"),
+            .init(name: "prompt", value: "consent"),
+            .init(name: "code_challenge", value: challenge),
+            .init(name: "code_challenge_method", value: "S256"),
+        ]
+        let callback = try await LoopbackLogin.run(url: c.url!)
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        guard let code = items.first(where: { $0.name == "code" })?.value else {
+            throw GError(message: "Google didn't finish the sign-in (\(items.first(where: { $0.name == "error" })?.value ?? "no code")).")
+        }
+        let t = try await token([
+            "grant_type": "authorization_code", "code": code, "client_id": clientID, "client_secret": secret,
+            "redirect_uri": LoopbackLogin.redirectURI, "code_verifier": verifier,
+        ])
+        guard let refresh = t["refresh_token"] as? String else { throw GError(message: "Google gave no long-term sign-in. Try again.") }
+        Keychain.save(clientID, for: .googleClientID)
+        Keychain.save(secret, for: .googleSecret)
+        Keychain.save(refresh, for: .googleRefresh)
+        Log.add("google", "signed in to Google Calendar")
+    }
+
+    static func signOut() { for k in [Keychain.Key.googleRefresh] { Keychain.save(nil, for: k) } }
+
+    private static func token(_ form: [String: String]) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var ok = CharacterSet.alphanumerics; ok.insert(charactersIn: "-._~")
+        req.httpBody = form.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: ok) ?? "")" }.joined(separator: "&").data(using: .utf8)
+        let (d, r) = try await URLSession.shared.data(for: req)
+        let j = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
+        guard (r as? HTTPURLResponse)?.statusCode == 200 else {
+            throw GError(message: "Google sign-in failed: \((j["error_description"] as? String) ?? (j["error"] as? String) ?? "unknown")")
+        }
+        return j
+    }
+
+    private static func accessToken() async throws -> String {
+        guard let refresh = Keychain.read(.googleRefresh), let id = Keychain.read(.googleClientID), let secret = Keychain.read(.googleSecret) else {
+            throw GError(message: "Connect Google Calendar in Settings.")
+        }
+        let t = try await token(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": id, "client_secret": secret])
+        guard let a = t["access_token"] as? String else { throw GError(message: "Google gave no access token.") }
+        return a
+    }
+
+    /// nil = booked (Google emails the invite). Otherwise why not.
+    static func book(start: Date, minutes: Int, title: String, notes: String, email: String) async -> String? {
+        do {
+            let token = try await accessToken()
+            let iso = ISO8601DateFormatter()
+            let body: [String: Any] = [
+                "summary": title,
+                "description": notes,
+                "start": ["dateTime": iso.string(from: start)],
+                "end": ["dateTime": iso.string(from: start.addingTimeInterval(Double(minutes * 60)))],
+                "attendees": [["email": email]],
+                "conferenceData": ["createRequest": ["requestId": UUID().uuidString, "conferenceSolutionKey": ["type": "hangoutsMeet"]]],
+            ]
+            let cal = calendarID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "@"))) ?? calendarID
+            var req = URLRequest(url: URL(string: "https://www.googleapis.com/calendar/v3/calendars/\(cal)/events?sendUpdates=all&conferenceDataVersion=1")!)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (d, r) = try await URLSession.shared.data(for: req)
+            let code = (r as? HTTPURLResponse)?.statusCode ?? 0
+            await Log.add("google", "create event HTTP \(code)\(code == 200 ? "" : ": " + String(decoding: d.prefix(400), as: UTF8.self))")
+            return code == 200 ? nil : "Google said HTTP \(code)"
+        } catch {
+            await Log.add("google", "booking failed: \(error.localizedDescription)")
+            return error.localizedDescription
+        }
+    }
+}

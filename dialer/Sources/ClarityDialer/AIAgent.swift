@@ -79,12 +79,26 @@ final class AIAgent {
         status = "Booking on Calendly…"
         let say = DateFormatter(); say.dateFormat = "EEE MMM d, h:mm a"
         let r: String
-        if let why = await CalendlyBooker.shared.book(start: start, name: lead?.name ?? "", email: email) {
-            Log.add("ai", "calendly failed: \(why)")
+        // Still open? Re-read Oliver's calendar right before booking.
+        await OliverCalendar.shared.load()
+        guard OliverCalendar.shared.slots.contains(where: { $0.start == start }) else {
+            Log.add("ai", "book_meeting \(s): no longer open")
+            return "That time was just taken. Offer another open time."
+        }
+        let why: String?
+        if GoogleCalendar.isConnected {
+            let title = "Clarity Consulting <> \(lead?.company.isEmpty == false ? lead!.company : (lead?.name ?? "Prospect"))"
+            let notes = "Booked on a call by the AI agent for \(lead?.name ?? "the prospect").\nPhone: \(lead?.phone ?? lead?.mobile ?? "")\nEmail: \(email)"
+            why = await GoogleCalendar.book(start: start, minutes: OliverCalendar.minutes, title: title, notes: notes, email: email)
+        } else {
+            why = await CalendlyBooker.shared.book(start: start, name: lead?.name ?? "", email: email)
+        }
+        if let why {
+            Log.add("ai", "booking failed: \(why)")
             r = "Couldn't book (\(why)). Tell them Oliver will email to confirm."
             NSSound(named: "Basso")?.play()
         } else {
-            r = "Booked \(say.string(from: start)). Calendly is emailing the invite to \(email)."
+            r = "Booked \(say.string(from: start)). The invite with a Google Meet link is on its way to \(email)."
             NSSound(named: "Glass")?.play()
         }
         status = r.hasPrefix("Booked") ? "📅 \(r)" : "⚠️ \(r) Send the invite yourself."
