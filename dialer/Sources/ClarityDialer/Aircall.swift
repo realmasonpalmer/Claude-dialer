@@ -268,6 +268,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             let area = (body["area"] as? String) ?? "dbg"
             Log.add(area, "\((body["text"] as? String) ?? "")\(message.frameInfo.isMainFrame ? "" : "  [frame \((body["frame"] as? String) ?? "?")]")")
             if area == "route" || area == "rtc" { callFrame = message.frameInfo }
+            if area == "aicall" { AIAgent.shared.heard((body["text"] as? String) ?? "") }
         case "aiTool":
             let name = (body["name"] as? String) ?? "", args = (body["args"] as? String) ?? "{}", id = (body["id"] as? String) ?? ""
             Task {

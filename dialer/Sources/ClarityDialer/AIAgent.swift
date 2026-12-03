@@ -49,8 +49,48 @@ final class AIAgent {
         }
     }
 
+    // MARK: Hanging up after goodbye
+
+    private var hangUpTask: Task<Void, Never>?
+
+    /// A finished line of the call ("AI: ..." or "Them: ..."). When the AI says goodbye, hang up
+    /// a moment later (the call then ends like any other, and auto-dial moves on).
+    func heard(_ line: String) {
+        guard active else { return }
+        if line.hasPrefix("AI:") {
+            guard Self.isGoodbye(String(line.dropFirst(3))) else { hangUpTask?.cancel(); hangUpTask = nil; return }
+            Log.add("ai", "AI said goodbye: hanging up in 3 s unless they keep talking")
+            hangUpTask?.cancel()
+            hangUpTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled, self.active else { return }
+                Log.add("ai", "hanging up after goodbye")
+                _ = await AircallPhone.shared.hangUp()
+            }
+        } else if line.hasPrefix("Them:"), hangUpTask != nil {
+            // They said bye back: still hang up. Anything more: they're still talking, wait.
+            let words = line.dropFirst(5).split(separator: " ").count
+            if words > 4, !Self.isGoodbye(String(line.dropFirst(5))) {
+                hangUpTask?.cancel(); hangUpTask = nil
+                Log.add("ai", "they kept talking after the goodbye: not hanging up")
+            }
+        }
+    }
+
+    /// The line ends the call: the last sentence is a sign-off.
+    nonisolated static func isGoodbye(_ text: String) -> Bool {
+        let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let last = t.split(whereSeparator: { ".!?".contains($0) }).last.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? t
+        let endings = ["bye", "goodbye", "bye bye", "bye now", "take care", "have a good one", "have a great one",
+                       "have a good day", "have a great day", "have a nice day", "have a good afternoon", "have a great afternoon",
+                       "have a good morning", "have a great morning", "have a good evening", "have a great evening",
+                       "have a good weekend", "have a great weekend", "talk soon", "talk to you soon", "see you then"]
+        return endings.contains { last == $0 || last.hasSuffix(" " + $0) || last.hasSuffix(", " + $0) || last.hasPrefix($0 + " ") && last.count < $0.count + 12 }
+    }
+
     /// The rep takes over (or the call ended).
     func stop() {
+        hangUpTask?.cancel(); hangUpTask = nil
         guard active else { return }
         active = false
         status = ""
@@ -214,6 +254,8 @@ final class AIAgent {
         natural pauses, varied pacing and subtle emotional inflection. Keep turns short and leave room for them.
         You are an AI assistant. If asked whether you are an AI, say so honestly. Your name and who you call for come only from the instructions above.
         If they ask not to be called again, apologize and say you'll take them off the list.
+        When the call is done, end with a clear goodbye like "Thanks, have a great day. Bye." The call hangs up \
+        right after your goodbye, so only say it when you are finished, and never mid-call.
 
         Backchannel policy: Use moderate, varied listening sounds like "mm-hmm," "yeah," "oh" or a soft laugh \
         while they talk. Keep each one brief. Brief overlap is fine and is not a new turn.
