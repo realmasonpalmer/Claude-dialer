@@ -38,7 +38,7 @@ final class AIAgent {
         Task {
             do {
                 // Fresh times right before the AI talks.
-                if OliverCalendar.shared.slots.isEmpty || Date().timeIntervalSince(OliverCalendar.shared.loadedAt) > 120 { await OliverCalendar.shared.load() }
+                if OliverCalendar.shared.slots.isEmpty || Date().timeIntervalSince(OliverCalendar.shared.loadedAt) > 600 { await OliverCalendar.shared.load() }
                 let slots = Array(OliverCalendar.shared.slots.prefix(12).map(\.start))
                 let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: slots)
                 Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.liveModel)")
