@@ -93,7 +93,7 @@ struct OutboundPanel: View {
             check("Mobile Only", $store.settings.mobileOnly, "Skip anyone with no Mobile in Salesforce.")
             check("Use AI Agent for Calling", $store.settings.useAIAgent, "When someone picks up, OpenAI's voice agent runs your script on the call. You hear both sides; Take over puts you back on.")
             Picker("AI voice", selection: Binding(
-                get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "cedar" },
+                get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "meridian" },
                 set: { store.settings.agentVoice = $0 })) {
                 ForEach(AIAgent.voices, id: \.self) { Text($0.capitalized).tag($0) }
             }

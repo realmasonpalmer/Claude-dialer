@@ -13,10 +13,15 @@ final class AIAgent {
     private(set) var status = ""
     private var lead: Lead?
 
-    nonisolated static let model = "gpt-live-1.1"
+    nonisolated static let liveModel = "gpt-live-1.1"
+    /// The helper model GPT-Live hands booking to (it runs the book_meeting tool).
+    nonisolated static let backendModel = "gpt-6-luna"
+    nonisolated static let model = "gpt-realtime"
     /// Used if OpenAI turns down the main model name.
     nonisolated static let backupModel = "gpt-realtime"
-    nonisolated static let voices = ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
+    /// Realtime (backup) voices. GPT-Live has more (Meridian, Gleam...).
+    nonisolated static let realtimeVoices = ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
+    nonisolated static let voices = ["meridian", "cedar", "marin", "gleam", "cinder", "delta", "vesper", "halo", "stone", "willow", "ripple", "pearl", "quartz", "beacon", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
 
     /// Someone picked up: start talking.
     func start(lead: Lead?, settings: OutboundSettings, script: String, force: Bool = false) {
@@ -29,13 +34,16 @@ final class AIAgent {
         status = "Agent starting…"
         let slots = OliverCalendar.shared.slots.prefix(12).map(\.start)
         let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: Array(slots))
-        Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.model)")
+        Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.liveModel)")
         Task {
             do {
-                let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
-                await Self.probeLive(key: key, instructions: prompt, voice: settings.agentVoice)
+                let liveVoice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "meridian"
+                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead) {
+                    Log.add("openai", "GPT-Live didn't connect (\(why)): trying gpt-realtime")
+                } else { return }
+                let voice = Self.realtimeVoices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
                 var lastError = ""
-                for model in [Self.model, Self.backupModel] {
+                for model in [Self.model] {
                     let t0 = Date()
                     Log.add("openai", "asking OpenAI for a short-lived key (\(model))")
                     let secret: String
@@ -127,6 +135,74 @@ final class AIAgent {
     }
 
     // MARK: OpenAI
+
+    /// GPT-Live over WebRTC: the phone makes the offer, the app sends it to /v1/live/sessions with
+    /// the key (the key never goes into the web page), and hands back the answer. nil = connected.
+    private func startLive(key: String, prompt: String, voice: String, lead: Lead?) async -> String? {
+        let offer = await AircallPhone.shared.liveOffer()
+        if offer.hasPrefix("ERR") { return offer }
+        let tool: [String: Any] = [
+            "type": "function", "name": "book_meeting",
+            "description": "Books a 30 minute meeting with Oliver at one of the open times. Returns whether it was booked.",
+            "parameters": [
+                "type": "object",
+                "properties": [
+                    "start": ["type": "string", "description": "The start value from the open times list, like 2026-12-03T10:00"],
+                    "email": ["type": "string", "description": "Their email for the invite"],
+                ],
+                "required": ["start", "email"],
+                "additionalProperties": false,
+            ],
+        ]
+        let first = lead?.firstName.isEmpty == false ? lead!.firstName : "the person"
+        let body: [String: Any] = [
+            "session": [
+                "model": Self.liveModel,
+                "instructions": prompt,
+                "audio": ["output": ["voice": voice]],
+                "input": [[
+                    "type": "message", "role": "developer",
+                    "content": [["type": "input_text", "text": "The call just connected. Greet \(first) now in English, say who you are, then pause and listen."]],
+                ]],
+                "delegation": [
+                    "type": "responses",
+                    "responses": [
+                        "model": Self.backendModel,
+                        "instructions": "You book meetings for a phone call. When asked to book, call book_meeting with the exact start value and the email. Reply in one short sentence with the result.",
+                        "tools": [tool],
+                        "tool_choice": "auto",
+                    ],
+                ],
+            ],
+            "transport": ["type": "webrtc", "sdp": offer],
+        ]
+        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/live/sessions")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 15
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        Log.add("openai", "POST /v1/live/sessions (\(Self.liveModel), voice=\(voice), backend=\(Self.backendModel), offer \(offer.count) chars)")
+        let t0 = Date()
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(for: req) } catch {
+            await AircallPhone.shared.stopAgent()
+            return "no response from OpenAI (\(error.localizedDescription))"
+        }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let text = String(decoding: data.prefix(1500), as: UTF8.self)
+        Log.add("openai", "live/sessions HTTP \(code) in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s\(code < 300 ? "" : ": " + text)")
+        guard code < 300, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sdp = (j["transport"] as? [String: Any])?["sdp"] as? String else {
+            await AircallPhone.shared.stopAgent()
+            return "HTTP \(code)"
+        }
+        Log.add("openai", "live session id=\((j["session"] as? [String: Any])?["id"] as? String ?? "?")")
+        if let err = await AircallPhone.shared.liveAnswer(sdp) { return err }
+        status = "Agent on the call (GPT-Live, \(voice.capitalized))"
+        Log.add("ai", "agent started for \(lead?.name ?? "?") on \(Self.liveModel)")
+        return nil
+    }
 
     /// Asks the Live API (gpt-live-1.1) for a session and logs exactly what comes back, so we
     /// learn its format. Doesn't affect the call.

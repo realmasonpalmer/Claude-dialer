@@ -510,17 +510,84 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 .then(function (sdp) { return pc.setRemoteDescription({ type: 'answer', sdp: sdp }); })
                 .then(function () { dbg('ai', 'connected to OpenAI, waiting for its voice'); return 'ok'; }, function (e) { dbg('ai', 'start failed: ' + e); self.stop(); return 'failed: ' + e; });
             },
+            // GPT-Live: build the connection offer here; the app sends it to OpenAI with the key.
+            prepare: function () {
+              var call = window.__clarityCall || {};
+              var sender = callSender();
+              dbg('ai', 'live prepare: sender=' + (sender ? 'yes (' + trackInfo(sender.track) + ')' : 'NO') + ' remote=' + (call.remote ? 'yes (' + trackInfo(call.remote.getAudioTracks()[0]) + ')' : 'NO') + ' callConnections=' + pcs.length);
+              if (!sender) return Promise.resolve('ERR no call audio sender found');
+              if (!call.remote) return Promise.resolve('ERR no audio from the other side yet');
+              var self = this; self.stop(true); self.live = true;
+              var pc = new Orig(); self.pc = pc; self.counts = {};
+              watchPC(pc, 'openai');
+              var their = call.remote.getAudioTracks()[0];
+              pc.addTrack(their, call.remote);
+              dbg('route', "sending the other side's audio to GPT-Live: " + trackInfo(their));
+              pc.ontrack = function (ev) {
+                var t = ev.track;
+                dbg('route', 'GPT-Live voice track arrived: ' + trackInfo(t));
+                t.addEventListener('unmute', function () { dbg('route', 'GPT-Live voice unmuted (audio flowing)'); });
+                sender.replaceTrack(t).then(function () { dbg('route', 'replaceTrack OK: the call now sends ' + trackInfo(sender.track)); },
+                  function (e) { dbg('route', 'replaceTrack FAILED: ' + e); post({ kind: 'ai', text: 'could not put the AI voice on the call: ' + e }); });
+                try { var a = new Audio(); a.autoplay = true; a.srcObject = new MediaStream([t]); self.audio = a;
+                  var p = a.play(); if (p) p.then(function () { dbg('route', 'AI voice playing in your ears'); }, function (e) { dbg('route', 'local playback blocked: ' + e); }); } catch (e) {}
+              };
+              var dc = pc.createDataChannel('oai-events'); self.dc = dc;
+              dc.onopen = function () { dbg('ai', 'live event channel open'); };
+              dc.onclose = function () { dbg('ai', 'live event channel closed'); };
+              dc.onmessage = function (e) {
+                try {
+                  var m = JSON.parse(e.data), t = m.type || '?';
+                  if (t === 'response.event' && m.event) {
+                    var ne = m.event, nt = ne.type || '?';
+                    if (/delta$/.test(nt)) { self.counts['backend ' + nt] = (self.counts['backend ' + nt] || 0) + 1; return; }
+                    dbg('openai', 'backend ' + nt + (ne.item ? ' item=' + ne.item.type + (ne.item.name ? ' ' + ne.item.name : '') : ''));
+                    if (nt === 'response.output_item.done' && ne.item && ne.item.type === 'function_call')
+                      post({ kind: 'aiTool', name: ne.item.name, id: ne.item.call_id, args: ne.item.arguments });
+                    return;
+                  }
+                  if (/delta$/.test(t)) { self.counts[t] = (self.counts[t] || 0) + 1; if (self.counts[t] === 1) dbg('openai', t + ' (first; more are counted)'); return; }
+                  var extra = '';
+                  if (t === 'error' || /rejected|failed/.test(t)) { extra = ' ' + JSON.stringify(m.error || m).slice(0, 400); post({ kind: 'ai', text: 'agent error: ' + extra }); }
+                  else if (/transcript/.test(t) && (m.transcript || m.text)) extra = ' "' + (m.transcript || m.text) + '"';
+                  else if (t === 'session.started') extra = ' id=' + (m.session && m.session.id);
+                  dbg('openai', t + extra);
+                } catch (x) { dbg('openai', 'bad message: ' + x); }
+              };
+              self.statsTimer = setInterval(function () {
+                statsLine(pc, 'openai link');
+                for (var i = 0; i < pcs.length; i++) statsLine(pcs[i].pc, pcs[i].name + ' (Aircall)');
+                var c = window.__clarityCall || {}; if (c.sender) dbg('stats', 'call is sending: ' + trackInfo(c.sender.track));
+              }, 2000);
+              return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+                if (pc.iceGatheringState === 'complete') return;
+                return new Promise(function (res) {
+                  var to = setTimeout(res, 10000);
+                  pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') { clearTimeout(to); res(); } });
+                });
+              }).then(function () { dbg('ai', 'live offer ready (' + pc.localDescription.sdp.length + ' chars)'); return pc.localDescription.sdp; },
+                function (e) { self.stop(); return 'ERR ' + e; });
+            },
+            answer: function (sdp) {
+              var self = this;
+              if (!self.pc) return Promise.resolve('ERR no connection');
+              return self.pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(function () { dbg('ai', 'GPT-Live connected, waiting for session.started'); return 'ok'; },
+                function (e) { self.stop(); return 'ERR ' + e; });
+            },
             reply: function (id, out) {
               if (!this.dc) { dbg('ai', 'tool reply dropped: no data channel'); return; }
               dbg('ai', 'tool reply: ' + out);
-              this.dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: id, output: out } }));
+              if (this.live) this.dc.send(JSON.stringify({ type: 'response.item.create', event_id: 'tool_' + id, item: { type: 'function_call_output', call_id: id, output: out } }));
+              else this.dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: id, output: out } }));
               this.dc.send(JSON.stringify({ type: 'response.create' }));
             },
             // The rep takes over: their mic goes back on the call, the agent hangs up.
             stop: function (quiet) {
               var call = window.__clarityCall || {};
               try { if (call.sender && call.mic) call.sender.replaceTrack(call.mic).then(function () { if (!quiet) dbg('route', 'your mic is back on the call'); }); } catch (e) { dbg('route', 'mic restore failed: ' + e); }
-              try { if (this.pc) this.pc.close(); } catch (e) {}
+              try { if (this.live && this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify({ type: 'session.close' })); } catch (e) {}
+              try { var oldPC = this.pc; if (oldPC) setTimeout(function () { try { oldPC.close(); } catch (e) {} }, this.live ? 1500 : 0); } catch (e) {}
+              this.live = false;
               try { if (this.audio) { this.audio.srcObject = null; } } catch (e) {}
               if (this.statsTimer) clearInterval(this.statsTimer);
               if (!quiet && this.pc) dbg('ai', 'stopped. counts: ' + JSON.stringify(this.counts));
@@ -682,6 +749,19 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             Log.add("ai", "start threw: \(error.localizedDescription)")
             return error.localizedDescription
         }
+    }
+
+    /// GPT-Live step 1: the phone builds a connection offer. Returns the SDP, or "ERR ...".
+    func liveOffer() async -> String {
+        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; return await window.__clarityAI.prepare();"
+        do { return (try await webView.callAsyncJavaScript(js, arguments: [:], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
+        catch { return "ERR \(error.localizedDescription)" }
+    }
+
+    /// GPT-Live step 2: hand OpenAI's answer to the phone. nil = connected.
+    func liveAnswer(_ sdp: String) async -> String? {
+        let r = try? await webView.callAsyncJavaScript("return await window.__clarityAI.answer(s);", arguments: ["s": sdp], in: callFrame, contentWorld: .page) as? String
+        return r == "ok" ? nil : (r ?? "no answer from the phone")
     }
 
     /// One line on what the hooks can see right now (for the debug panel).

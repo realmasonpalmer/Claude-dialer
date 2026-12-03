@@ -134,7 +134,7 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     var useAIAgent = false          // OpenAI's voice agent talks once someone picks up
     /// What the agent is told. {{Script}} = the script on screen; merge fields work.
     var agentPrompt = OutboundSettings.defaultAgentPrompt
-    var agentVoice = "cedar"
+    var agentVoice = "meridian"
 
     static let defaultAgentPrompt = """
     You are calling {{FirstName}} at {{Company}} on behalf of {{Rep}} at Clarity Consulting. \
