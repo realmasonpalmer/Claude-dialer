@@ -101,7 +101,17 @@ enum GoogleCalendar {
             let (d, r) = try await URLSession.shared.data(for: req)
             let code = (r as? HTTPURLResponse)?.statusCode ?? 0
             let j = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
-            await Log.add("google", "access check HTTP \(code): role=\(j["accessRole"] as? String ?? "?")")
+            await Log.add("google", "access check HTTP \(code): role=\(j["accessRole"] as? String ?? "?")\(code == 200 ? "" : " " + String(decoding: d.prefix(300), as: UTF8.self))")
+            if code == 403 || code == 401 {
+                // Older sign-in without the calendar-list permission: check by reading one of Oliver's events instead.
+                var r2 = URLRequest(url: URL(string: "https://www.googleapis.com/calendar/v3/calendars/\(cal)/events?maxResults=1")!)
+                r2.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                let (d2, x2) = try await URLSession.shared.data(for: r2)
+                let c2 = (x2 as? HTTPURLResponse)?.statusCode ?? 0
+                await Log.add("google", "events check HTTP \(c2)\(c2 == 200 ? "" : " " + String(decoding: d2.prefix(300), as: UTF8.self))")
+                if c2 == 200 { return "✓ Connected to \(calendarID). Click Sign in again once to allow live free times." }
+                return "Google refused (HTTP \(c2)). See [google] in Live log."
+            }
             if code == 404 { return "This account doesn't have Oliver's calendar added. Add it in Google Calendar first." }
             guard code == 200 else { return "Couldn't check (HTTP \(code)). Try Sign in again." }
             switch j["accessRole"] as? String {
