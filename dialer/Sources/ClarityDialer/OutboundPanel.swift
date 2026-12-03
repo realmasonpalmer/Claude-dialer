@@ -172,8 +172,9 @@ struct AIInstructions: View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 8) {
             Text("AI SDR Script / Instructions").font(.headline)
-            Text("Tell the AI who it is, how to talk and what to say. {{Script}} adds the script on screen. {{FirstName}}, {{Company}} and other merge fields work.")
+            Text("Tell the AI who it is, how to talk and what to say. {{Script}} adds the script on screen. {{FirstName}}, {{Company}} and other merge fields work. Save as many sets as you like and pick one, like scripts.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            AIPromptSets()
             TextEditor(text: $store.settings.agentPrompt)
                 .font(.body).foregroundStyle(.primary)
                 .scrollContentBackground(.hidden).padding(6)
@@ -192,6 +193,43 @@ struct AIInstructions: View {
     }
 }
 
+
+/// Pick, add, copy, rename and delete saved instruction sets. The picked one is used on calls.
+struct AIPromptSets: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        HStack(spacing: 8) {
+            Picker("Using", selection: Binding(
+                get: { store.settings.currentAgentPrompt?.id },
+                set: { store.settings.selectedAgentPromptID = $0 })) {
+                ForEach(store.settings.agentPrompts) { p in Text(p.name).tag(Optional(p.id)) }
+            }
+            .frame(maxWidth: 260)
+            TextField("Name", text: Binding(
+                get: { store.settings.currentAgentPrompt?.name ?? "" },
+                set: { new in
+                    if let i = store.settings.agentPrompts.firstIndex(where: { $0.id == store.settings.currentAgentPrompt?.id }) {
+                        store.settings.agentPrompts[i].name = new
+                    }
+                }))
+                .frame(maxWidth: 180)
+            Button("New") { add(OutboundSettings.defaultAgentPrompt, name: "Instructions \(store.settings.agentPrompts.count + 1)") }
+            Button("Copy") { add(store.settings.agentPrompt, name: (store.settings.currentAgentPrompt?.name ?? "Instructions") + " copy") }
+            Button("Delete", role: .destructive) {
+                guard let id = store.settings.currentAgentPrompt?.id else { return }
+                store.settings.agentPrompts.removeAll { $0.id == id }
+                store.settings.selectedAgentPromptID = store.settings.agentPrompts.first?.id
+            }
+            .disabled(store.settings.agentPrompts.count < 2)
+        }
+    }
+    private func add(_ body: String, name: String) {
+        let p = AgentPrompt(name: name, body: body)
+        store.settings.agentPrompts.append(p)
+        store.settings.selectedAgentPromptID = p.id
+    }
+}
 
 /// Sliders for how natural the AI voice sounds on the call. App-level audio processing, not
 /// OpenAI settings. Takes effect on the next AI call.

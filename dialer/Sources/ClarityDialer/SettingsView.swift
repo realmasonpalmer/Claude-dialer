@@ -126,6 +126,7 @@ private struct ConnectionsTab: View {
                     Button("Save") { Keychain.save(openaiKey.trimmed.isEmpty ? nil : openaiKey.trimmed, for: .openai); openaiStatus = openaiKey.trimmed.isEmpty ? "Off" : "Saved" }
                     Text(openaiStatus).font(.caption).foregroundStyle(.secondary)
                 }
+                AIPromptSets()
                 TextEditor(text: $store.settings.agentPrompt).font(.body).frame(minHeight: 120)
                 Picker("Voice", selection: Binding(
                     get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "meridian" },

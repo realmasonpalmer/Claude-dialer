@@ -134,8 +134,19 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     var cadence = Cadence.standard  // the Day 1 / 3 / 5 sequence
     var maxAttemptsPerDay = 2
     var useAIAgent = false          // OpenAI's voice agent talks once someone picks up
-    /// What the agent is told. {{Script}} = the script on screen; merge fields work.
-    var agentPrompt = OutboundSettings.defaultAgentPrompt
+    /// Saved sets of AI instructions, like scripts. The picked one is what the agent is told.
+    var agentPrompts = [AgentPrompt(name: "Default", body: OutboundSettings.defaultAgentPrompt)]
+    var selectedAgentPromptID: UUID?
+    /// The picked set's text. {{Script}} = the script on screen; merge fields work.
+    var agentPrompt: String {
+        get { currentAgentPrompt?.body ?? OutboundSettings.defaultAgentPrompt }
+        set {
+            if agentPrompts.isEmpty { agentPrompts = [AgentPrompt(name: "Default", body: newValue)]; return }
+            let i = agentPrompts.firstIndex { $0.id == selectedAgentPromptID } ?? 0
+            agentPrompts[i].body = newValue
+        }
+    }
+    var currentAgentPrompt: AgentPrompt? { agentPrompts.first { $0.id == selectedAgentPromptID } ?? agentPrompts.first }
     var agentVoice = "meridian"
     var officeAmbience = true      // quiet office chatter under the AI voice
     var micMovement = 1.0          // AI voice mic-distance drift: 0 = off, 1 = ±1.5 dB with 3-4 dB dips (25%)
@@ -177,7 +188,12 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         cadence = v(.cadence, d.cadence)
         maxAttemptsPerDay = v(.maxAttemptsPerDay, d.maxAttemptsPerDay)
         useAIAgent = v(.useAIAgent, d.useAIAgent)
-        agentPrompt = v(.agentPrompt, d.agentPrompt)
+        if let saved = try? c.decodeIfPresent([AgentPrompt].self, forKey: .agentPrompts), !saved.isEmpty {
+            agentPrompts = saved
+        } else if let old = try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(String.self, forKey: .agentPrompt) {
+            agentPrompts = [AgentPrompt(name: "Default", body: old)] // before saved sets: keep the one prompt
+        }
+        selectedAgentPromptID = try? c.decodeIfPresent(UUID.self, forKey: .selectedAgentPromptID)
         agentVoice = v(.agentVoice, d.agentVoice)
         officeAmbience = v(.officeAmbience, d.officeAmbience)
         micMovement = v(.micMovement, d.micMovement)
@@ -191,6 +207,16 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         offTopic = v(.offTopic, d.offTopic)
     }
 }
+
+/// One saved set of AI agent instructions.
+struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var name: String
+    var body: String
+    init(name: String, body: String) { self.name = name; self.body = body }
+}
+
+private enum LegacyKeys: String, CodingKey { case agentPrompt }
 
 /// One dial. Appended when the call is placed, completed when it's logged. Never edited after.
 /// Every metric is computed from these.

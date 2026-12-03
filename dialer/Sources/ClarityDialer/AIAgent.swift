@@ -38,7 +38,7 @@ final class AIAgent {
                 let slots = Array(OliverCalendar.shared.slots.prefix(12).map(\.start))
                 let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: slots)
                 AICallLog.shared.setPrompt(prompt)
-                Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.liveModel)")
+                Log.add("ai", "instructions \"\(settings.currentAgentPrompt?.name ?? "Default")\": \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.liveModel)")
                 let liveVoice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "meridian"
                 if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, ambience: settings.officeAmbience ? settings.ambiencePct / 50 : 0, micMovement: settings.micMovement, tone: settings.tonePct / 20, room: settings.roomPct / 100) {
                     Log.add("openai", "GPT-Live didn't connect (\(why)): hanging up. No backup model.")
