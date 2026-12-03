@@ -97,8 +97,7 @@ struct FloatOnTop: NSViewRepresentable {
 
     private static func apply(_ w: NSWindow?) {
         guard let w, w.level != .floating else { return }
+        // Only the level changes: the window keeps its title bar, buttons, moving and resizing.
         w.level = .floating
-        w.hidesOnDeactivate = false
-        w.collectionBehavior.insert(.fullScreenAuxiliary)
     }
 }
