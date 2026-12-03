@@ -92,6 +92,7 @@ private struct ConnectionsTab: View {
             Section {
                 TextField("Calendly link", text: $calendlyURL)
                 TextField("Calendly meeting link for the AI (like …/clarity_consulting/30min)", text: $calendlyEventURL)
+                    .onChange(of: calendlyEventURL) { _, _ in OliverCalendar.shared.refresh() }
             } header: { Text("Booking calendar") } footer: {
                 Text("Opens from the calendar button on the board, with the person's name and email filled in.")
             }

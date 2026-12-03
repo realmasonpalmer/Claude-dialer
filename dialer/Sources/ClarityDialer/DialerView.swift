@@ -791,6 +791,8 @@ struct CalendarSettingsButton: View {
                     TextField("https://calendly.com/…", text: $calendlyURL).textFieldStyle(.roundedBorder)
                     Text("Meeting link (Oliver's times come from here)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     TextField("https://calendly.com/clarity_consulting/30min", text: $calendlyEventURL).textFieldStyle(.roundedBorder)
+                        .onSubmit { oc.refresh() }
+                        .onChange(of: calendlyEventURL) { _, _ in oc.refresh() }
                     Button("Refresh times") { oc.refresh() }.buttonStyle(BrandQuietButton())
                 }
                 .padding(16)

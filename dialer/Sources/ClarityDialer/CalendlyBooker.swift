@@ -18,6 +18,27 @@ final class CalendlyBooker {
         return v
     }()
 
+    /// Open times read from inside a Calendly page, the way its own booking page asks.
+    func timesInPage(_ link: String) async throws -> [Date] {
+        guard let u = URL(string: link), u.pathComponents.count >= 3 else { throw URLError(.badURL) }
+        web.load(URLRequest(url: u))
+        for _ in 0..<30 where web.isLoading { try? await Task.sleep(nanoseconds: 300_000_000) }
+        let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyy-MM-dd"
+        let js = """
+        const l = await (await fetch('/api/booking/event_types/lookup?event_type_slug=' + s + '&profile_slug=' + p)).json();
+        if (!l.uuid) return JSON.stringify({ error: 'no meeting found: ' + JSON.stringify(l).slice(0, 200) });
+        const r = await fetch('/api/booking/event_types/' + l.uuid + '/calendar/range?timezone=' + encodeURIComponent(tz) + '&diagnostics=false&range_start=' + a + '&range_end=' + b);
+        return JSON.stringify(await r.json());
+        """
+        let raw = try await web.callAsyncJavaScript(js, arguments: [
+            "p": u.pathComponents[1], "s": u.pathComponents[2], "tz": TimeZone.current.identifier,
+            "a": day.string(from: Date()), "b": day.string(from: Date().addingTimeInterval(9 * 86400)),
+        ], contentWorld: .page) as? String ?? ""
+        guard let j = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { throw URLError(.cannotParseResponse) }
+        if let e = j["error"] as? String { throw NSError(domain: "Calendly", code: 0, userInfo: [NSLocalizedDescriptionKey: e]) }
+        return OliverCalendar.parseSpots(j)
+    }
+
     /// nil = booked. Otherwise why not.
     func book(start: Date, name: String, email: String) async -> String? {
         guard !eventURL.isEmpty else { return "no Calendly event link in Settings" }
