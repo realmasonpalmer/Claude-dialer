@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Oliver's open meeting times, read from his Calendly meeting link (Settings). Calendly knows his
-/// real calendar, buffers and hours. Refreshes every 5 minutes.
+/// Oliver's open meeting times, from his public Google Calendar feed (Calendly as backup).
+/// Refreshes every 5 minutes.
 @Observable @MainActor
 final class OliverCalendar {
     static let shared = OliverCalendar()
@@ -26,7 +26,26 @@ final class OliverCalendar {
 
     /// Gets fresh times now. Tries a direct request first, then asks from inside a hidden
     /// Calendly page (like a real browser), since Calendly can refuse plain requests.
+    /// Oliver's public Google Calendar feed (iCal). Busy times only; repeats already expanded.
+    static var icsURL: String {
+        let v = (UserDefaults.standard.string(forKey: "oliverICS") ?? "").trimmingCharacters(in: .whitespaces)
+        return v.isEmpty ? "https://calendar.google.com/calendar/ical/oliver%40clarityconsulting.io/public/basic.ics" : v
+    }
+    /// Oliver's bookable hours, in his time zone.
+    static let zone = TimeZone(identifier: "America/Los_Angeles")!
+    static let dayStart = 9, dayEnd = 17, minutes = 30
+
     func load() async {
+        do {
+            let times = try await Self.icsTimes(Self.icsURL)
+            slots = times.map { Slot(start: $0) }
+            loadedAt = Date()
+            status = times.isEmpty ? "No open times in the next 5 working days" : ""
+            Log.add("calendar", "Oliver's Google Calendar: \(times.count) open times, first \(times.first.map { $0.formatted() } ?? "none")")
+            return
+        } catch {
+            Log.add("calendar", "Google Calendar feed failed (\(error.localizedDescription)): trying Calendly")
+        }
         let link = CalendlyBooker.shared.eventURL
         guard !link.isEmpty else {
             slots = []
@@ -77,6 +96,65 @@ final class OliverCalendar {
             }
         }
         return out.sorted()
+    }
+
+    /// Reads the iCal feed and lists open 30 minute times: weekdays, 9 to 5 Pacific, next 5 working
+    /// days, at least 2 hours out. Any busy event (including all-day ones) blocks its time.
+    nonisolated static func icsTimes(_ link: String, now: Date = Date()) async throws -> [Date] {
+        guard let url = URL(string: link) else { throw URLError(.badURL) }
+        let (d, r) = try await URLSession.shared.data(from: url)
+        let code = (r as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw NSError(domain: "ICS", code: code, userInfo: [NSLocalizedDescriptionKey: "HTTP \(code)"]) }
+        return freeSlots(busy: parseICS(String(decoding: d, as: UTF8.self)), now: now)
+    }
+
+    nonisolated static func parseICS(_ text: String) -> [DateInterval] {
+        let unfolded = text.replacingOccurrences(of: "\r\n ", with: "").replacingOccurrences(of: "\n ", with: "").replacingOccurrences(of: "\r\n", with: "\n")
+        let utc = DateFormatter(); utc.locale = Locale(identifier: "en_US_POSIX"); utc.timeZone = TimeZone(identifier: "UTC"); utc.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let local = DateFormatter(); local.locale = Locale(identifier: "en_US_POSIX"); local.dateFormat = "yyyyMMdd'T'HHmmss"
+        let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.timeZone = zone; day.dateFormat = "yyyyMMdd"
+        func date(_ line: Substring) -> Date? {
+            guard let colon = line.firstIndex(of: ":") else { return nil }
+            let params = line[..<colon], v = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if v.count == 8 { return day.date(from: v) }
+            if v.hasSuffix("Z") { return utc.date(from: v) }
+            if let r = params.range(of: "TZID=") { local.timeZone = TimeZone(identifier: String(params[r.upperBound...]).components(separatedBy: ";")[0]) ?? zone } else { local.timeZone = zone }
+            return local.date(from: v)
+        }
+        var out: [DateInterval] = []
+        for ev in unfolded.components(separatedBy: "BEGIN:VEVENT").dropFirst() {
+            var start: Date?, end: Date?, free = false, cancelled = false
+            for line in ev.split(separator: "\n") {
+                if line.hasPrefix("DTSTART") { start = date(line) }
+                else if line.hasPrefix("DTEND") { end = date(line) }
+                else if line.hasPrefix("TRANSP:TRANSPARENT") { free = true }
+                else if line.hasPrefix("STATUS:CANCELLED") { cancelled = true }
+            }
+            guard let start, !free, !cancelled else { continue }
+            let e = end ?? start.addingTimeInterval(3600)
+            if e > start { out.append(DateInterval(start: start, end: e)) }
+        }
+        return out
+    }
+
+    nonisolated static func freeSlots(busy: [DateInterval], now: Date) -> [Date] {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = zone
+        let earliest = now.addingTimeInterval(2 * 3600)
+        var out: [Date] = [], day = cal.startOfDay(for: now), days = 0
+        while days < 5 {
+            if !cal.isDateInWeekend(day) {
+                days += 1
+                var t = cal.date(bySettingHour: dayStart, minute: 0, second: 0, of: day)!
+                let close = cal.date(bySettingHour: dayEnd, minute: 0, second: 0, of: day)!
+                while t.addingTimeInterval(Double(minutes * 60)) <= close {
+                    let slotEnd = t.addingTimeInterval(Double(minutes * 60))
+                    if t >= earliest, !busy.contains(where: { $0.start < slotEnd && $0.end > t }) { out.append(t) }
+                    t = slotEnd
+                }
+            }
+            day = cal.date(byAdding: .day, value: 1, to: day)!
+        }
+        return out
     }
 
     /// Turns Calendly's day/spot list into dates.

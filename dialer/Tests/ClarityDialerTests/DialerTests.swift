@@ -666,3 +666,20 @@ final class InjectedScriptTests: XCTestCase {
         }
     }
 }
+
+final class OliverICSTests: XCTestCase {
+    func testBusyBlocksSlots() {
+        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261207T170000Z\r\nDTEND:20261207T180000Z\r\nSUMMARY:Busy\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261208\r\nDTEND;VALUE=DATE:20261209\r\nSUMMARY:Day off\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        let busy = OliverCalendar.parseICS(ics)
+        XCTAssertEqual(busy.count, 2)
+        // Sunday Dec 6 2026, noon Pacific.
+        let now = ISO8601DateFormatter().date(from: "2026-12-06T20:00:00Z")!
+        let slots = OliverCalendar.freeSlots(busy: busy, now: now)
+        let iso = ISO8601DateFormatter()
+        let mon = slots.map { iso.string(from: $0) }.filter { $0.hasPrefix("2026-12-07") }
+        XCTAssertFalse(mon.contains("2026-12-07T17:00:00Z")) // 9:00 PT busy
+        XCTAssertFalse(mon.contains("2026-12-07T17:30:00Z")) // 9:30 PT busy
+        XCTAssertTrue(mon.contains("2026-12-07T18:00:00Z"))  // 10:00 PT free
+        XCTAssertTrue(slots.allSatisfy { !iso.string(from: $0).hasPrefix("2026-12-08") }) // day off
+    }
+}
