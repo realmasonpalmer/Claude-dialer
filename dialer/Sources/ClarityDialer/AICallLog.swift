@@ -11,12 +11,16 @@ final class AICallLog {
     private var started: Date?
     private var lines: [String] = []
     private var booked: String?
+    private var prompt = ""
+
+    /// The full instructions the AI was given, so a grader can tie results to the script version.
+    func setPrompt(_ text: String) { prompt = text }
     private var ending: Task<Void, Never>?
 
     func begin(lead: Lead?) {
         if started != nil { save() }
         ending?.cancel(); ending = nil
-        self.lead = lead; started = Date(); lines = []; booked = nil
+        self.lead = lead; started = Date(); lines = []; booked = nil; prompt = ""
     }
 
     /// Called from Log for every line while a call is being recorded.
@@ -57,7 +61,11 @@ final class AICallLog {
         Email: \(lead?.email ?? "")
         Booked: \(booked ?? "no")
 
+        TRANSCRIPT
         \(lines.isEmpty ? "(no transcript captured)" : lines.joined(separator: "\n"))
+
+        INSTRUCTIONS THE AI WAS GIVEN
+        \(prompt)
 
         """
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmm"
