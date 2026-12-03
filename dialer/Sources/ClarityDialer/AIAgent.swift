@@ -16,6 +16,8 @@ final class AIAgent {
     var talking: Bool { active && !standby }
     /// The AI has said something on this call (a silent AI on the call for long means it's stuck).
     private(set) var hasSpoken = false
+    /// Lines the other side has said on this call (booking needs a real conversation first).
+    private(set) var themTurns = 0
     /// When the AI went on the call (standby released or started live).
     private(set) var onCallSince: Date?
     private(set) var status = ""
@@ -40,6 +42,7 @@ final class AIAgent {
         self.standby = standby
         hasSpoken = false
         onCallSince = standby ? nil : Date()
+        themTurns = 0
         AICallLog.shared.begin(lead: lead, settings: settings)
         status = "Agent starting…"
         Task {
@@ -69,6 +72,7 @@ final class AIAgent {
     /// a moment later (the call then ends like any other, and auto-dial moves on).
     func heard(_ line: String) {
         guard active else { return }
+        if line.hasPrefix("Them:") { themTurns += 1 }
         if line.hasPrefix("AI:") {
             hasSpoken = true
             guard Self.isGoodbye(String(line.dropFirst(3))) else { hangUpTask?.cancel(); hangUpTask = nil; return }
@@ -143,7 +147,16 @@ final class AIAgent {
         let json = (try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]) ?? [:]
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd'T'HH:mm"; f.timeZone = .current
         guard let s = json["start"] as? String, let start = f.date(from: s) else { return "Bad time. Use one of the open times exactly." }
-        let email = (json["email"] as? String) ?? lead?.email ?? ""
+        let email = ((json["email"] as? String) ?? lead?.email ?? "").trimmingCharacters(in: .whitespaces)
+        // Never book without a real yes: an email that looks like one, and a real conversation first.
+        guard email.contains("@"), email.split(separator: "@").last?.contains(".") == true else {
+            Log.add("ai", "book_meeting \(s) refused: no email")
+            return "Not booked: you don't have their email yet. Ask for it and read it back first. Never book without a yes from them."
+        }
+        guard themTurns >= 4, let since = onCallSince, Date().timeIntervalSince(since) > 45 else {
+            Log.add("ai", "book_meeting \(s) refused: too early (\(themTurns) lines from them)")
+            return "Not booked: they haven't agreed to a time. Only book after they say yes to a specific time and you've confirmed their email."
+        }
         status = "Booking on Calendly…"
         let say = DateFormatter(); say.dateFormat = "EEE MMM d, h:mm a"
         let r: String
@@ -280,7 +293,11 @@ final class AIAgent {
         \(flexibility(settings))
 
         Speak warmly, casually and expressively, like a friendly person on the phone. Use contractions, \
-        natural pauses, varied pacing and subtle emotional inflection. Keep turns short and leave room for them.
+        natural pauses, varied pacing and subtle emotional inflection. Keep turns short and leave room for them. \
+        HARD LIMIT: at most two short sentences per turn (about 10 seconds), then stop and let them talk. \
+        At the front desk, never give the full pitch; one sentence on why, then ask for the person. \
+        If they offer to take a message or a callback number, accept right away and give it: your name, \
+        Clarity, one line on why, and the callback number. Don't pitch again.
         You are an AI assistant. If asked whether you are an AI, say so honestly. Your name and who you call for come only from the instructions above.
         If they ask not to be called again, apologize and say you'll take them off the list.
         If you hear an automated phone menu or recording ("press 1 for...", "dial by name"), say nothing at all: \
