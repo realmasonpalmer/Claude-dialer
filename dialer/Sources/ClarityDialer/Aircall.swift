@@ -650,6 +650,14 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               if (speak && this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify({ type: 'response.create' }));
               return 'released';
             },
+            // An instruction from the app (not heard on the call), then the AI answers it out loud.
+            instruct: function (text) {
+              if (!this.dc || this.dc.readyState !== 'open') return 'no channel';
+              this.dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: text }] } }));
+              this.dc.send(JSON.stringify({ type: 'response.create' }));
+              dbg('ai', 'app told the AI: ' + text.slice(0, 120));
+              return 'sent';
+            },
             prepare: function () {
               var call = window.__clarityCall || {};
               var sender = callSender();
@@ -908,6 +916,12 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
 
     /// GPT-Live step 1: the phone builds a connection offer. Returns the SDP, or "ERR ...".
     /// `ambience`: background volume (0 = off).
+    /// Tells the live AI something mid call (the other side doesn't hear it) and has it answer out loud.
+    func instructAgent(_ text: String) async -> Bool {
+        let r = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.instruct(t) : 'none';", arguments: ["t": text], in: callFrame, contentWorld: .page)
+        return (r as? String) == "sent"
+    }
+
     func releaseAgent(speak: Bool) async {
         _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.release(s) : 'none';", arguments: ["s": speak], in: callFrame, contentWorld: .page)
     }

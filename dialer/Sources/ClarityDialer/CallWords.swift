@@ -188,6 +188,9 @@ enum PhoneTree {
         "your party's extension", "party's extension", "if you know the extension", "if you know your party",
         "para español", "para espanol", "main menu", "make a selection", "please select from the following",
         "say or press", "press or say", "to repeat these options", "for all other inquiries", "for all other calls",
+        "if you are a new client", "if you're a new client", "if you are an existing client", "if you're an existing client",
+        "if you are a current client", "if you're a current client", "if you are a potential client", "if you are calling about",
+        "if you are calling to", "if you are calling regarding", "please press", "press the pound", "press pound", "press star",
     ]
     /// Two of these together, one of them "press ...": "press 1 for sales, press 2 for billing".
     private static let weak = [
@@ -202,6 +205,11 @@ enum PhoneTree {
         if strong.contains(where: { t.contains($0) }) { return true }
         // Two menu phrases, and at least one is "press ..." (a live receptionist never says that).
         let hits = weak.filter { t.contains($0) }
-        return hits.count >= 2 && hits.contains { $0.hasPrefix("press") }
+        if hits.count >= 2 && hits.contains(where: { $0.hasPrefix("press") }) { return true }
+        // Speech-to-text often drops the digit ("If you are a new client... Press"): "press" plus an
+        // "if you are/if you're" option is a menu reading choices (a receptionist asks, doesn't list).
+        let words = t.split(whereSeparator: { !$0.isLetter && $0 != "'" })
+        let presses = words.filter { $0 == "press" }.count
+        return presses >= 2 || (presses >= 1 && (t.contains("if you are") || t.contains("if you're") || t.contains("if you know")))
     }
 }

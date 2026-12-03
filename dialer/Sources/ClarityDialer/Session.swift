@@ -207,6 +207,7 @@ final class Session {
         screened = false
         phoneTree = false
         menuTask?.cancel(); menuTask = nil; menuKeys = []; menuStarted = nil
+        stallTask?.cancel(); stallTask = nil
         badNumber = false
         vmAt = nil
         closeGate()
@@ -558,6 +559,7 @@ final class Session {
     private func gateHuman(_ why: String) {
         guard onCall else { return }
         closeGate()
+        watchForStall()
         if AIAgent.shared.standby {
             Log.add("ai", "gate: human (\(why)) -> AI on")
             AIAgent.shared.release(speak: heardText.isEmpty && why.hasPrefix("silence"))
@@ -567,15 +569,80 @@ final class Session {
         AIAgent.shared.start(lead: lead, settings: settings, script: aiScript(), greeting: heardText)
     }
 
+    // MARK: Stuck AI (on the call, never speaking)
+
+    private var stallTask: Task<Void, Never>?
+
+    /// The AI is on the call but has said nothing: it is listening to something that isn't a person
+    /// (a phone menu the words didn't catch, a recording, ringing). After 15 s of words with no AI
+    /// reply, treat the words as a menu; after 60 s of silence from the AI, hang up. Never waits forever.
+    private func watchForStall() {
+        stallTask?.cancel()
+        stallTask = Task { [weak self] in
+            var menuTried = false
+            while true {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled, self.onCall else { return }
+                let ai = AIAgent.shared
+                guard ai.talking, !ai.hasSpoken, self.vmAt == nil, !self.repSpoke, !self.screened,
+                      self.menuStarted == nil, let since = ai.onCallSince else { return }
+                let quiet = Date().timeIntervalSince(since)
+                let words = self.themLines.joined(separator: " ").split(separator: " ").count
+                if quiet >= 15, words >= 6, !menuTried, self.settings.useAIAgent, Keychain.read(.anthropic) != nil {
+                    menuTried = true
+                    Log.add("menu", "AI silent \(Int(quiet)) s while the other side talked (\(words) words): treating it as a phone menu")
+                    self.menuHeard(self.themLines.joined(separator: " "))
+                    return
+                }
+                if quiet >= 60 {
+                    Log.add("call", "AI on the call \(Int(quiet)) s without speaking: stuck, hanging up")
+                    self.phoneTree = words >= 6
+                    self.hangUp()
+                    return
+                }
+            }
+        }
+    }
+
+    /// The AI speaks the voicemail from its script, says goodbye (the AI hangs up 3 s after a
+    /// goodbye), and the app hangs up anyway after 45 s.
+    private func aiLeavesVoicemail() {
+        Task { [weak self] in
+            let ok = await AircallPhone.shared.instructAgent("""
+                You reached their voicemail and the beep just played. Leave your voicemail now, \
+                using the voicemail script in your instructions, in one short natural message. \
+                End with a clear goodbye. Don't wait for a reply.
+                """)
+            guard let self else { return }
+            if !ok {
+                Log.add("call", "couldn't reach the AI for the voicemail -> hanging up")
+                AIAgent.shared.stop()
+                return self.hangUp()
+            }
+            try? await Task.sleep(for: .seconds(45))
+            guard self.onCall else { return }
+            Log.add("call", "AI voicemail: 45 s passed -> hanging up")
+            AIAgent.shared.stop()
+            self.hangUp()
+        }
+    }
+
     private func voicemailHeard(_ text: String) {
         if settings.useAIAgent, !AIAgent.shared.active { Task { await AircallPhone.shared.muteRep(false) } } // voicemail: the AI won't talk, you can
         guard let lead else { return }
         vmAt = Date()
         attempt?.voicemailHeard = true
         if gateOpen { closeGate("voicemail, the AI stays off") }
-        if AIAgent.shared.active { Log.add("ai", "gate: voicemail heard after the AI started -> stopping the AI"); AIAgent.shared.stop() }
         let dialsToday = history.dates(lead.id).filter { Calendar.current.isDateInToday($0) }.count
         let action = Rules.onBeep(dialsToday: dialsToday, step: currentStep, settings)
+        // No recording to drop, but the AI is on the call and the beep just played: the AI leaves
+        // the script's voicemail itself instead of hanging up in silence.
+        if case .hangUp = action, text == "(voicemail beep)", AIAgent.shared.talking {
+            stallTask?.cancel(); stallTask = nil
+            Log.add("call", "voicemail beep, no recording to drop -> the AI leaves the voicemail")
+            return aiLeavesVoicemail()
+        }
+        if AIAgent.shared.active { Log.add("ai", "gate: voicemail heard after the AI started -> stopping the AI"); AIAgent.shared.stop() }
         Log.add("call", "voicemail: \"\(text.suffix(80))\" (dial \(dialsToday) today, callTwice=\(settings.callTwice), drop=\(settings.voicemailDrop)) -> \(action)")
         switch action {
         case .hangUpAndRedial:

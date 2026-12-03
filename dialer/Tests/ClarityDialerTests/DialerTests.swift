@@ -165,6 +165,11 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(BadNumber.detects("The number you have dialed is not in service"))
         XCTAssertTrue(PhoneTree.detects("For sales press 1, for billing press 2"))
         XCTAssertFalse(PhoneTree.detects("Hello, this is Jane"))
+        // Speech-to-text drops digits: "If you are a new client ... Press" is still a menu.
+        XCTAssertTrue(PhoneTree.detects("Office of Michael G If you are a new client If you areN Do you have some Unit or not Press"))
+        XCTAssertTrue(PhoneTree.detects("e If you Press two G Busby Press Clear"))
+        XCTAssertFalse(PhoneTree.detects("Law office, how can I help you?"))
+        XCTAssertFalse(PhoneTree.detects("If you're calling for Byron he's out, can I take a message"))
         XCTAssertTrue(Screener.detects("If you record your name and reason for calling, I'll see if this person is available"))
     }
 

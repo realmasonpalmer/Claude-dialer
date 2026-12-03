@@ -14,6 +14,10 @@ final class AIAgent {
     private(set) var standby = false
     /// Actually talking on the call.
     var talking: Bool { active && !standby }
+    /// The AI has said something on this call (a silent AI on the call for long means it's stuck).
+    private(set) var hasSpoken = false
+    /// When the AI went on the call (standby released or started live).
+    private(set) var onCallSince: Date?
     private(set) var status = ""
     private var lead: Lead?
 
@@ -34,6 +38,8 @@ final class AIAgent {
         self.lead = lead
         active = true
         self.standby = standby
+        hasSpoken = false
+        onCallSince = standby ? nil : Date()
         AICallLog.shared.begin(lead: lead, settings: settings)
         status = "Agent starting…"
         Task {
@@ -64,6 +70,7 @@ final class AIAgent {
     func heard(_ line: String) {
         guard active else { return }
         if line.hasPrefix("AI:") {
+            hasSpoken = true
             guard Self.isGoodbye(String(line.dropFirst(3))) else { hangUpTask?.cancel(); hangUpTask = nil; return }
             Log.add("ai", "AI said goodbye: hanging up in 3 s unless they keep talking")
             hangUpTask?.cancel()
@@ -99,6 +106,7 @@ final class AIAgent {
     func release(speak: Bool) {
         guard active, standby else { return }
         standby = false
+        onCallSince = Date()
         Log.add("ai", "standby over: AI on the call now\(speak ? ", saying hello" : "")")
         Task { await AircallPhone.shared.releaseAgent(speak: speak) }
     }
