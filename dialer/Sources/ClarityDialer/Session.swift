@@ -306,9 +306,18 @@ final class Session {
             if a.aircallCallID == nil || (c.answeredAt != nil) != (a.answeredAt != nil) || c.isOver {
                 Log.add("aircall", "call \(c.id): status=\(c.status) answered=\(c.answeredAt != nil)")
             }
+            let firstSight = a.aircallCallID == nil
             a.aircallCallID = c.id
             a.answeredAt = c.answeredAt
             attempt = a
+            // The call exists and is ringing: connect the AI now, silent and off the call, so it is
+            // ready (and hears the whole greeting) the moment someone picks up. It says nothing
+            // until the gate hears a person speak.
+            if firstSight, c.answeredAt == nil, state == .dialing, isLive, settings.useAIAgent,
+               menuStarted == nil, !AIAgent.shared.active {
+                Log.add("ai", "ringing: connecting the AI now (silent, off the call) so it's ready at pickup")
+                AIAgent.shared.start(lead: lead, settings: settings, script: aiScript(), standby: true)
+            }
             if c.answeredAt != nil, state == .dialing {
                 state = .live
                 if isLive, settings.useAIAgent { openGate() }
@@ -449,10 +458,15 @@ final class Session {
         }
         // After pressing menu keys, silence is hold music or ringing: wait for a voice instead.
         guard menuStarted == nil else { return }
+        // The AI never speaks first: it waits for the person to say something. If nobody says
+        // anything at all for 25 s, there's no one there: drop the standby AI and hang up.
         gateTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard let self, !Task.isCancelled, self.gateOpen, self.heardText.isEmpty else { return }
-            self.gateHuman("silence for 3 s, the AI says hello")
+            try? await Task.sleep(for: .seconds(25))
+            guard let self, !Task.isCancelled, self.gateOpen, self.heardText.isEmpty, self.onCall else { return }
+            Log.add("ai", "gate: nobody said anything for 25 s -> hanging up")
+            self.closeGate()
+            AIAgent.shared.stop()
+            self.hangUp()
         }
     }
 
