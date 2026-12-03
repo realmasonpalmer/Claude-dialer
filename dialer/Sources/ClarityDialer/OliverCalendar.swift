@@ -44,28 +44,12 @@ final class OliverCalendar {
             Log.add("calendar", "Oliver's Google Calendar: \(times.count) open times, first \(times.first.map { $0.formatted() } ?? "none")")
             return
         } catch {
-            Log.add("calendar", "Google Calendar feed failed (\(error.localizedDescription)): trying Calendly")
-        }
-        let link = CalendlyBooker.shared.eventURL
-        guard !link.isEmpty else {
             slots = []
-            status = "Add Oliver's Calendly meeting link (gear next to Book meeting)"
-            Log.add("calendar", "no Calendly meeting link saved: no open times")
-            return
+            status = "Couldn't read Oliver's calendar. Retrying in 5 minutes."
+            Log.add("calendar", "Google Calendar feed failed: \(error.localizedDescription)")
         }
-        var times: [Date]?
-        do { times = try await Self.calendlyTimes(link) } catch {
-            Log.add("calendar", "Calendly direct request failed (\(error.localizedDescription)): trying inside a Calendly page")
-            do { times = try await CalendlyBooker.shared.timesInPage(link) } catch {
-                Log.add("calendar", "Calendly page request failed too: \(error.localizedDescription)")
-            }
-        }
-        guard let times else { status = "Couldn't read Calendly times (see Live log)"; return }
-        slots = times.map { Slot(start: $0) }
-        loadedAt = Date()
-        status = times.isEmpty ? "No open Calendly times in the next 9 days" : ""
-        Log.add("calendar", "Calendly: \(times.count) open times, first \(times.first.map { $0.formatted() } ?? "none")")
     }
+
 
     nonisolated static func calendlyTimes(_ link: String) async throws -> [Date] {
         guard let u = URL(string: link), u.pathComponents.count >= 3 else { throw URLError(.badURL) }

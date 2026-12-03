@@ -27,7 +27,7 @@ private struct ConnectionsTab: View {
     @State private var openaiKey = Keychain.read(.openai) ?? ""
     @State private var googleID = Keychain.read(.googleClientID) ?? ""
     @State private var googleSecret = Keychain.read(.googleSecret) ?? ""
-    @State private var googleStatus = GoogleCalendar.isConnected ? "Connected" : "Not connected"
+    @State private var googleStatus = GoogleCalendar.isConnected ? "Checking…" : "Not connected"
     @State private var openaiStatus = ""
     @AppStorage("calendlyEventURL") private var calendlyEventURL = ""
     @State private var claudeStatus = CallReview.hasKey ? "Saved" : "Off"
@@ -99,13 +99,14 @@ private struct ConnectionsTab: View {
                     Button(GoogleCalendar.isConnected ? "Sign in again" : "Sign in with Google") {
                         googleStatus = "Finish in your browser…"
                         Task {
-                            do { try await GoogleCalendar.signIn(clientID: googleID.trimmed, secret: googleSecret.trimmed); googleStatus = "Connected" }
+                            do { try await GoogleCalendar.signIn(clientID: googleID.trimmed, secret: googleSecret.trimmed); googleStatus = await GoogleCalendar.checkAccess() }
                             catch { googleStatus = error.localizedDescription }
                         }
                     }
                     .disabled(googleID.trimmed.isEmpty || googleSecret.trimmed.isEmpty)
                     Text(googleStatus).font(.caption).foregroundStyle(.secondary)
                 }
+                LabeledContent("Books on", value: GoogleCalendar.calendarID)
             } header: { Text("Google Calendar (booking)") } footer: {
                 Text("Sign in with an account that can edit Oliver's calendar. The AI books there and Google emails the invite with a Meet link. Not connected: it books through Calendly.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -145,6 +146,7 @@ private struct ConnectionsTab: View {
             }
         }
         .formStyle(.grouped)
+        .task { if GoogleCalendar.isConnected { googleStatus = await GoogleCalendar.checkAccess() } }
         .task { if Aircall.hasKeys { await loadAircall() } }
     }
 

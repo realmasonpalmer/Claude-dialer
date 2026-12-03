@@ -72,7 +72,6 @@ struct DialerView: View {
                     }
                     // Always visible; green while someone's on the line (the moment to book).
                     .buttonStyle(BrandPrimaryButton(color: !showCalendar && session.state == .live ? Brand.go : Brand.quiet))
-                    CalendarSettingsButton()
                 }
                 .padding(10)
                 OliverTimes()
@@ -729,11 +728,12 @@ struct OliverTimes: View {
             HStack {
                 Text("Oliver is free").font(.caption.weight(.bold)).foregroundStyle(Brand.teal)
                 Spacer()
-                if oc.slots.count > 4 {
-                    Button(expanded ? "Less" : "More") { expanded.toggle() }.buttonStyle(.borderless).font(.caption)
+                if oc.loadedAt > .distantPast {
+                    Text("updated \(oc.loadedAt.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(Brand.muted)
                 }
             }
-            if !oc.status.isEmpty { Text(oc.status).font(.caption).foregroundStyle(Brand.muted) }
+            Text("From Oliver's Google Calendar").font(.caption2).foregroundStyle(Brand.muted)
+            if !oc.status.isEmpty { Text(oc.status).font(.caption).foregroundStyle(.orange) }
             ForEach(Array(shown.enumerated()), id: \.offset) { _, day in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(day.label).font(.caption.weight(.semibold)).foregroundStyle(Brand.subtext)

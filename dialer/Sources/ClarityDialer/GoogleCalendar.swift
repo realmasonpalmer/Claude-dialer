@@ -20,7 +20,7 @@ enum GoogleCalendar {
             .init(name: "response_type", value: "code"),
             .init(name: "client_id", value: clientID),
             .init(name: "redirect_uri", value: LoopbackLogin.redirectURI),
-            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events"),
+            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"),
             .init(name: "access_type", value: "offline"),
             .init(name: "prompt", value: "consent"),
             .init(name: "code_challenge", value: challenge),
@@ -65,6 +65,27 @@ enum GoogleCalendar {
         let t = try await token(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": id, "client_secret": secret])
         guard let a = t["access_token"] as? String else { throw GError(message: "Google gave no access token.") }
         return a
+    }
+
+    /// Checks the signed-in account can add events to Oliver's calendar. Returns a short line for Settings.
+    static func checkAccess() async -> String {
+        do {
+            let token = try await accessToken()
+            let cal = calendarID.replacingOccurrences(of: "@", with: "%40")
+            var req = URLRequest(url: URL(string: "https://www.googleapis.com/calendar/v3/users/me/calendarList/\(cal)")!)
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let (d, r) = try await URLSession.shared.data(for: req)
+            let code = (r as? HTTPURLResponse)?.statusCode ?? 0
+            let j = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
+            await Log.add("google", "access check HTTP \(code): role=\(j["accessRole"] as? String ?? "?")")
+            if code == 404 { return "This account doesn't have Oliver's calendar added. Add it in Google Calendar first." }
+            guard code == 200 else { return "Couldn't check (HTTP \(code)). Try Sign in again." }
+            switch j["accessRole"] as? String {
+            case "owner", "writer": return "✓ Can book on \(calendarID)"
+            case let role?: return "Only \(role) access to \(calendarID). Ask Oliver for \"Make changes to events.\""
+            default: return "Couldn't read your access level."
+            }
+        } catch { return error.localizedDescription }
     }
 
     /// nil = booked (Google emails the invite). Otherwise why not.
