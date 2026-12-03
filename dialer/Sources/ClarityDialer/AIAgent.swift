@@ -213,7 +213,7 @@ final class AIAgent {
                         "model": Self.backendModel,
                         "instructions": "You book meetings for a phone call. Every request you get is a booking. Always call book_meeting with the start value (yyyy-MM-ddTHH:mm) and the email from the request. Never answer without calling it first. If the start or email is missing, still call it with your best match from the conversation. After the tool result, reply in one short sentence with exactly what it said.",
                         "tools": [tool],
-                        "tool_choice": "required",
+                        "tool_choice": "auto",
                     ],
                 ],
             ],
