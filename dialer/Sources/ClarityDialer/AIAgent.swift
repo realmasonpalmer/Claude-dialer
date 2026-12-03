@@ -279,7 +279,7 @@ final class AIAgent {
         let noName = (lead?.firstName.trimmingCharacters(in: .whitespaces) ?? "").isEmpty
         let callback = FollowUps.context(for: lead, callbackInstructions: settings.currentAgentPrompt?.callbackInstructions ?? AgentPrompt.defaultCallback, rep: rep)
         return """
-        \(callback.isEmpty ? "" : callback + "\n\n")\(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
+        \(callback.isEmpty ? "" : callback + "\n\n")\(noName ? "" : "OPENING: you know who you're calling. Your first words to a front desk are \"Hey there, is \(lead?.firstName ?? "") in?\" then stop and wait. Only ask who handles operations if they say that person doesn't handle it.\n\n")\(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
 
         \(record(lead))
 

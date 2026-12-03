@@ -793,7 +793,9 @@ final class Session {
         }
         a.linkedInSent = a.linkedInSent || linkedInSentToday(lead)
         a.needsSync = true
-        a.repSpoke = a.repSpoke ?? repSpoke
+        // The AI talking with a person counts as us speaking (it was a real conversation).
+        let aiTalked = settings.useAIAgent && AIAgent.shared.hasSpoken && AIAgent.shared.themTurns >= 2
+        a.repSpoke = (a.repSpoke ?? repSpoke) || aiTalked
         attempt = nil
         store.save(a)
         Log.add("pickup", "\(lead.name): outcome=\(outcome) answered=\(a.answeredAt != nil) youSpoke=\(a.repSpoke ?? false) voicemailHeard=\(a.voicemailHeard ?? false) screener=\(a.screenerHeard ?? false) open=\(a.answeredAt.flatMap { s in a.endedAt.map { Int($0.timeIntervalSince(s)) } } ?? 0)s -> \(a.isPickup ? "PICKUP" : "not a pickup")")
