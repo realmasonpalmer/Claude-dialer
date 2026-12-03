@@ -446,7 +446,9 @@ private struct ScriptCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { startEditing() }
-            .help("Click to edit")
+            .help("Click to edit. ⌘F to search it.")
+            // ⌘F while reading: open the script in the editor with the find bar showing.
+            .background(Button("") { startEditing(); showFind() }.keyboardShortcut("f", modifiers: .command).hidden())
     }
 
     private var editor: some View {
@@ -455,6 +457,7 @@ private struct ScriptCard: View {
             TextEditor(text: $draft)
                 .font(.system(size: 16)).lineSpacing(4)
                 .frame(minHeight: 320)
+                .findBar()
                 .focused($focused)
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
             HStack {
@@ -470,6 +473,15 @@ private struct ScriptCard: View {
                     .keyboardShortcut("s", modifiers: .command)
                     .help("⌘S. Saves on this Mac only.")
             }
+        }
+    }
+
+    /// Opens the Mac find bar in the script editor once it's on screen.
+    private func showFind() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            let item = NSMenuItem()
+            item.tag = NSTextFinder.Action.showFindInterface.rawValue
+            NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
         }
     }
 

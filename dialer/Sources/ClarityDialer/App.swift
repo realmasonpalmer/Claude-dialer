@@ -47,6 +47,7 @@ struct ClarityDialerApp: App {
                 .brandWindow()
         }
         .keyboardShortcut("m", modifiers: [.command, .shift])
+        .commands { TextEditingCommands() } // Edit > Find (⌘F, ⌘G) for the script editors
         Settings {
             SettingsView()
                 .environment(store)
@@ -100,4 +101,31 @@ struct FloatOnTop: NSViewRepresentable {
         // Only the level changes: the window keeps its title bar, buttons, moving and resizing.
         w.level = .floating
     }
+}
+
+
+/// ⌘F opens the Mac's find bar in a TextEditor (find, next, replace). Put it on the editor:
+/// `.findBar()`. It switches on the find bar of the text view SwiftUI builds underneath.
+struct FindBarEnabler: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async {
+            // Walk up a few levels to the editor's container, then switch on every text view in it.
+            var root: NSView? = v
+            for _ in 0..<4 { root = root?.superview }
+            Self.enable(in: root)
+        }
+    }
+    private static func enable(in view: NSView?) {
+        guard let view else { return }
+        if let t = view as? NSTextView, !t.usesFindBar {
+            t.usesFindBar = true
+            t.isIncrementalSearchingEnabled = true
+        }
+        view.subviews.forEach { enable(in: $0) }
+    }
+}
+
+extension View {
+    func findBar() -> some View { background(FindBarEnabler()) }
 }

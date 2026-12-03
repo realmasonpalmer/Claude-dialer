@@ -181,6 +181,7 @@ struct AIInstructions: View {
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                 .frame(minWidth: 560, minHeight: 300)
+                .findBar()
             Text("Callback instructions (added on the 2nd call and later, with what happened before)").font(.subheadline.bold())
             TextEditor(text: Binding(
                 get: { store.settings.currentAgentPrompt?.callbackInstructions ?? AgentPrompt.defaultCallback },
