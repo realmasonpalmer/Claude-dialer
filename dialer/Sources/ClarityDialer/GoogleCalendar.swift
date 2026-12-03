@@ -128,7 +128,9 @@ enum GoogleCalendar {
     }
 
     /// nil = booked (Google emails the invite). Otherwise why not.
-    static func book(start: Date, minutes: Int, title: String, notes: String, email: String) async -> String? {
+    /// onOliver: put it straight on his calendar (needs edit access). Otherwise it goes on the
+    /// signed-in rep's own calendar with Oliver and the prospect invited.
+    static func book(start: Date, minutes: Int, title: String, notes: String, email: String, onOliver: Bool) async -> String? {
         do {
             let token = try await accessToken()
             let iso = ISO8601DateFormatter()
@@ -137,10 +139,12 @@ enum GoogleCalendar {
                 "description": notes,
                 "start": ["dateTime": iso.string(from: start)],
                 "end": ["dateTime": iso.string(from: start.addingTimeInterval(Double(minutes * 60)))],
-                "attendees": [["email": email]],
+                "attendees": onOliver ? [["email": email]] : [["email": email], ["email": calendarID]],
                 "conferenceData": ["createRequest": ["requestId": UUID().uuidString, "conferenceSolutionKey": ["type": "hangoutsMeet"]]],
             ]
-            let cal = calendarID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "@"))) ?? calendarID
+            let target = onOliver ? calendarID : "primary"
+            let cal = target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "@"))) ?? target
+            await Log.add("google", "booking on \(onOliver ? "Oliver's calendar" : "your calendar, inviting Oliver") for \(email)")
             var req = URLRequest(url: URL(string: "https://www.googleapis.com/calendar/v3/calendars/\(cal)/events?sendUpdates=all&conferenceDataVersion=1")!)
             req.httpMethod = "POST"
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
