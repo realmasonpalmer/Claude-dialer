@@ -119,6 +119,9 @@ final class AIAgent {
         return """
         \(body)
 
+        Their email on file from Salesforce: \((lead?.email).flatMap { $0.isEmpty ? nil : $0 } ?? "none, so ask for it and spell it back")
+        To confirm it, read it back and ask "Is that still the best email?" Use it unless they give a new one.
+
         Oliver's open 30 minute times (\(TimeZone.current.identifier)):
         \(times)
 

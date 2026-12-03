@@ -56,7 +56,7 @@ enum Outcome: String, Codable, CaseIterable, Identifiable, Sendable {
     var isFinal: Bool { [.meeting, .notInterested, .badNumber].contains(self) }
 }
 
-/// A call script. Merge fields: {{FirstName}} {{Name}} {{Company}} {{Title}} {{City}} {{Rep}}.
+/// A call script. Merge fields: {{FirstName}} {{Name}} {{Company}} {{Title}} {{City}} {{Rep}} {{Email}} {{Phone}}.
 struct Script: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
@@ -89,7 +89,7 @@ struct Script: Codable, Identifiable, Hashable, Sendable {
 }
 
 enum Merge {
-    static let fields = ["FirstName", "Name", "Company", "Title", "City", "Rep"]
+    static let fields = ["FirstName", "Name", "Company", "Title", "City", "Rep", "Email", "Phone"]
 
     static func fill(_ text: String, lead: Lead?, rep: String) -> String {
         let values: [String: String] = [
@@ -99,6 +99,8 @@ enum Merge {
             "Title": lead?.title ?? "",
             "City": lead?.city ?? "",
             "Rep": rep,
+            "Email": lead?.email ?? "",
+            "Phone": lead?.phone ?? lead?.mobile ?? "",
         ]
         // Any spelling works: {{Company}}, {{company}}, {{ COMPANY }}, {{First Name}}, {{first_name}}.
         var byKey: [String: (name: String, value: String)] = [:]
