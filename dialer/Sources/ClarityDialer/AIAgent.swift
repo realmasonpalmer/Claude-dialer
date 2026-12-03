@@ -87,7 +87,8 @@ final class AIAgent {
         }
         let why: String?
         if GoogleCalendar.canBook {
-            let title = "Clarity Consulting <> \(lead?.company.isEmpty == false ? lead!.company : (lead?.name ?? "Prospect"))"
+            let company = lead?.company.isEmpty == false ? lead!.company : (lead?.name ?? "Prospect")
+            let title = (UserDefaults.standard.object(forKey: "testBookings") as? Bool ?? true ? "TEST " : "") + "\(company) + Clarity"
             let notes = "Booked on a call by the AI agent for \(lead?.name ?? "the prospect").\nPhone: \(lead?.phone ?? lead?.mobile ?? "")\nEmail: \(email)"
             why = await GoogleCalendar.book(start: start, minutes: OliverCalendar.minutes, title: title, notes: notes, email: email)
         } else {

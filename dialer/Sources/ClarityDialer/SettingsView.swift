@@ -25,6 +25,7 @@ private struct ConnectionsTab: View {
     @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
     @State private var anthropicKey = Keychain.read(.anthropic) ?? ""
     @State private var openaiKey = Keychain.read(.openai) ?? ""
+    @AppStorage("testBookings") private var testBookings = true
     @State private var googleID = Keychain.read(.googleClientID) ?? ""
     @State private var googleSecret = Keychain.read(.googleSecret) ?? ""
     @State private var googleStatus = GoogleCalendar.isConnected ? "Checking…" : "Not connected"
@@ -107,6 +108,7 @@ private struct ConnectionsTab: View {
                     Text(googleStatus).font(.caption).foregroundStyle(.secondary)
                 }
                 LabeledContent("Books on", value: GoogleCalendar.calendarID)
+                Toggle("Test mode: put TEST at the start of booked events", isOn: $testBookings)
             } header: { Text("Google Calendar (booking)") } footer: {
                 Text("Sign in with an account that can edit Oliver's calendar. The AI books there and Google emails the invite with a Meet link. Not connected: it books through Calendly.")
                     .font(.caption).foregroundStyle(.secondary)
