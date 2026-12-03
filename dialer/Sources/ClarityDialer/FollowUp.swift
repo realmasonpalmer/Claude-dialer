@@ -14,6 +14,8 @@ struct FollowUp: Codable, Equatable, Sendable {
     /// One line per AI call, newest last: "Dec 3: front desk said Aaron's in meetings..."
     var history: [String] = []
     var emailed = false
+    /// Done with this person: wrong number, not interested, asked not to be called. No more calls.
+    var closed = false
 }
 
 enum FollowUps {
@@ -76,7 +78,8 @@ enum FollowUps {
         if w.bestTime != "unknown" { f.bestTime = w.bestTime }
         let name = [w.contactFirstName, w.contactLastName].filter { !$0.isEmpty }.joined(separator: " ")
         if !name.isEmpty { f.contactName = name }
-        let done = booked || w.doNotCall || ["booked", "not_interested", "wrong_person"].contains(w.outcome)
+        let done = booked || w.doNotCall || ["booked", "not_interested", "wrong_person", "wrong_number"].contains(w.outcome)
+        if w.doNotCall || ["not_interested", "wrong_person", "wrong_number"].contains(w.outcome) { f.closed = true }
         f.callBackAt = done || !w.callBack ? nil : callbackTime(bestTime: f.bestTime, zone: lead.zone)
         put(f)
         Log.add("followup", "\(lead.name): \(w.outcome). \(w.summary)\(f.callBackAt.map { " Call back \($0.formatted(date: .abbreviated, time: .shortened))." } ?? "")")
@@ -102,6 +105,16 @@ enum FollowUps {
             do { try await Salesforce.fillBlanks(lead, fill); Log.add("followup", "filled in Salesforce: \(fill.keys.sorted().joined(separator: ", "))") }
             catch { Log.add("followup", "filling Salesforce fields failed: \(error.localizedDescription)") }
         }
+        // Dead ends: wrong number or wrong person -> Unqualified; declined -> Not Interested.
+        if !w.doNotCall, lead.object == .lead, ["not_interested", "wrong_person", "wrong_number"].contains(w.outcome) {
+            let status = w.outcome == "not_interested" ? "Not Interested" : "Unqualified"
+            do {
+                try await Salesforce.setStatus(lead, to: status)
+                Log.add("followup", "\(lead.name): \(w.outcome.replacingOccurrences(of: "_", with: " ")) -> \(status) in Salesforce, no more calls")
+            } catch { Log.add("followup", "status update failed: \(error.localizedDescription)") }
+            return
+        }
+
         // They don't want calls: Not Interested + Do Not Call.
         if w.doNotCall {
             do {
@@ -151,7 +164,7 @@ enum FollowUps {
             "type": "object",
             "properties": [
                 "summary": str,
-                "outcome": ["type": "string", "enum": ["reached", "gatekeeper", "voicemail", "no_answer", "booked", "not_interested", "wrong_person"]],
+                "outcome": ["type": "string", "enum": ["reached", "gatekeeper", "voicemail", "no_answer", "booked", "not_interested", "wrong_person", "wrong_number"]],
                 "contactFirstName": str, "contactLastName": str, "contactTitle": str,
                 "email": str, "directLine": str, "gatekeeperName": str,
                 "bestTime": ["type": "string", "enum": ["early_morning", "mid_morning", "midday", "afternoon", "end_of_day", "unknown"]],
@@ -188,6 +201,10 @@ enum FollowUps {
         firm's website domain, use the website's spelling. Empty if none was given.
         - gatekeeperName: the receptionist's name if they said it.
         - bestTime: when the front desk or the person said is best.
+        - outcome "wrong_number": we reached a different business, or they say the person/firm we asked for isn't there \
+        and never was (not "he's out today", not "he left the firm but someone else handles it").
+        - outcome "wrong_person": the person we asked for isn't the right contact and nobody better was given.
+        - outcome "not_interested": they clearly declined the offer.
         - doNotCall: true only if someone clearly asked us not to call again, to take them off the list, or said \
         they're not interested and don't want a callback. A busy "not now" is not doNotCall.
         - callBack: true unless booked, not interested, wrong person or asked not to be called.

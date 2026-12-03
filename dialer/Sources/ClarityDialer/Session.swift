@@ -149,6 +149,7 @@ final class Session {
             skipped = []
             var callbacks: [Lead] = []
             for l in leads {
+                if FollowUps.get(l.id)?.closed == true { skipped.append(SkippedLead(lead: l, reason: .finished)); continue }
                 if FollowUps.isDue(l.id), Self.callbackOK(Rules.skip(l, settings, history)) { callbacks.append(l); continue }
                 if let why = Rules.skip(l, settings, history) { skipped.append(SkippedLead(lead: l, reason: why)) } else { callable.append(l) }
             }
