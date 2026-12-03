@@ -37,7 +37,7 @@ private struct LiveLogView: View {
         switch filter {
         case .all: return Array(l)
         case .transcript: return l.filter { $0.contains("[transcript]") }
-        case .ai: return l.filter { ["[ai]", "[ambience]", "[openai]", "[route]", "[rtc]", "[stats]", "[aircall]", "[transcript]", "[call]"].contains(where: $0.contains) }
+        case .ai: return l.filter { ["[ai]", "[ambience]", "[outlevel]", "[openai]", "[route]", "[rtc]", "[stats]", "[aircall]", "[transcript]", "[call]"].contains(where: $0.contains) }
         }
     }
 

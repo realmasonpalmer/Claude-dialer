@@ -551,6 +551,19 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 } else {
                   voice.connect(dest);
                 }
+                // Proof of what goes out: the level of the mixed audio (voice + office sound) every second.
+                try {
+                  var meter = ctx2.createAnalyser(); meter.fftSize = 2048;
+                  var mute2 = ctx2.createGain(); mute2.gain.value = 0;
+                  ctx2.createMediaStreamSource(dest.stream).connect(meter); meter.connect(mute2); mute2.connect(ctx2.destination);
+                  var mb = new Float32Array(meter.fftSize), peak = -120, sum = 0, n = 0;
+                  state.timers.push(setInterval(function () {
+                    meter.getFloatTimeDomainData(mb);
+                    var e = 0; for (var i = 0; i < mb.length; i++) e += mb[i] * mb[i];
+                    var db = 10 * Math.log10(e / mb.length + 1e-12); sum += db; n++; if (db > peak) peak = db;
+                    if (n >= 10) { dbg('outlevel', 'sending to the call: avg ' + (sum / n).toFixed(0) + ' dB, peak ' + peak.toFixed(0) + ' dB'); sum = 0; n = 0; peak = -120; }
+                  }, 100));
+                } catch (e) { dbg('outlevel', 'meter failed: ' + e); }
                 if (!self.ambience) return dest.stream.getAudioTracks()[0];
                 var lp = ctx2.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500;
                 var vol = ctx2.createGain(); vol.gain.value = self.ambienceGain;
@@ -578,7 +591,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             stopAmbience: function () {
               var a = this.amb; this.amb = null;
               if (!a) return;
-              a.stop = true; a.timers.forEach(clearTimeout);
+              a.stop = true; a.timers.forEach(function (t) { clearTimeout(t); clearInterval(t); });
               try { a.ctx.close(); } catch (e) {}
             },
             prepare: function () {
