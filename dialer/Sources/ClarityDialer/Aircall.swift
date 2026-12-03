@@ -234,6 +234,8 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     var onBeep: ((_ freq: Double, _ seconds: Double) -> Void)?
     /// Called when the rep's own mic has had about a second of speech on this call.
     var onRepSpeech: (() -> Void)?
+    /// The other side spoke (milliseconds of voice) and then paused.
+    var onThemVoice: ((_ ms: Double, _ db: Double) -> Void)?
     /// The page or frame where Aircall's call runs. The AI must be started there, not on the main page.
     private var callFrame: WKFrameInfo?
 
@@ -244,6 +246,8 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             let f = (body["freq"] as? Double) ?? 0, d = (body["secs"] as? Double) ?? 0
             Log.add("beep", "heard a \(Int(f)) Hz tone for \(String(format: "%.2f", d))s on the other side")
             onBeep?(f, d)
+        case "themVoice":
+            onThemVoice?((body["ms"] as? Double) ?? 0, (body["db"] as? Double) ?? 0)
         case "repSpeech":
             onRepSpeech?()
         case "callAudio":
@@ -300,7 +304,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               src.connect(an); an.connect(mute); mute.connect(ctx.destination);
               var bins = new Float32Array(an.frequencyBinCount), hz = ctx.sampleRate / an.fftSize;
               var lo = Math.floor(300 / hz), hi = Math.ceil(3400 / hz), tLo = Math.floor(400 / hz), tHi = Math.ceil(2000 / hz);
-              var run = 0, runFreq = 0, started = Date.now(), stop = false;
+              var run = 0, runFreq = 0, started = Date.now(), stop = false, voiced = 0, quiet = 0, idle = 0, talking = false, vStart = 0, peakDb = -120;
               post({ kind: 'audio', text: 'listening to the other side for the voicemail beep (' + ctx.sampleRate + ' Hz)' });
               // The other side, as 16 kHz samples, for the whole call: call screeners (first 90 s)
               // and the live transcript the Help me button sends to the coach.
@@ -322,6 +326,15 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                   if (secs >= 0.25 && secs <= 1.5) post({ kind: 'beep', freq: runFreq, secs: secs });
                   run = tone ? 1 : 0; runFreq = f;
                 }
+                // Voice then a pause: someone said something short ("Hello?", "Smith Law").
+                // Faster than waiting for transcribed words.
+                var db = 10 * Math.log10(total / (hi - lo + 1) + 1e-12);
+                if (db > -58 && !tone) { voiced += 20; quiet = 0; if (voiced >= 200 && !talking) { talking = true; vStart = Date.now(); } }
+                else if (talking) {
+                  quiet += 20;
+                  if (quiet >= 550) { post({ kind: 'themVoice', ms: Date.now() - vStart - quiet, db: Math.round(peakDb) }); talking = false; voiced = 0; quiet = 0; peakDb = -120; }
+                } else if (++idle > 15) { voiced = 0; idle = 0; }
+                if (talking && db > peakDb) peakDb = db;
               }, 20);
             } catch (e) { post({ kind: 'audio', text: 'could not listen for the beep: ' + e }); }
           }

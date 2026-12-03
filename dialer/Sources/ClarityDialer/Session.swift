@@ -98,6 +98,7 @@ final class Session {
         isLive = phone == nil
         if phone == nil {
             AircallPhone.shared.onBeep = { [weak self] f, secs in self?.heardBeep(freq: f, seconds: secs) }
+            AircallPhone.shared.onThemVoice = { [weak self] ms, db in self?.gateVoice(ms: ms, db: db) }
             AircallPhone.shared.onRepSpeech = { [weak self] in self?.repSpeaking() }
             ScreenerListener.shared.onText = { [weak self] text in self?.otherSideSaid(text) }
             // The call transcript is the reliable ear (the second recognizer often hears nothing).
@@ -442,9 +443,9 @@ final class Session {
         // After pressing menu keys, silence is hold music or ringing: wait for a voice instead.
         guard menuStarted == nil else { return }
         gateTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard let self, !Task.isCancelled, self.gateOpen, self.heardText.isEmpty else { return }
-            self.gateHuman("silence for 6 s, the AI says hello")
+            self.gateHuman("silence for 3 s, the AI says hello")
         }
     }
 
@@ -452,6 +453,15 @@ final class Session {
         if let why, gateOpen { Log.add("ai", "gate: \(why)") }
         gateOpen = false
         gateTask?.cancel(); gateTask = nil
+    }
+
+    /// A short burst of voice then a pause, straight from the audio (no waiting on speech-to-text).
+    /// Up to about 3 s of talking is a person's greeting; longer is likely a recording, so the
+    /// transcript decides those.
+    private func gateVoice(ms: Double, db: Double) {
+        guard gateOpen, menuStarted == nil else { return }
+        guard ms <= 3000 else { Log.add("ai", "gate: \(Int(ms)) ms of talking, waiting for the words"); return }
+        gateHuman("voice for \(String(format: "%.1f", ms / 1000)) s then a pause, peak \(Int(db)) dB")
     }
 
     /// Words heard while the gate is open. A short greeting then a pause means a person.
@@ -465,7 +475,7 @@ final class Session {
         gateTask?.cancel()
         let saidAt = heardAt
         gateTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: 500_000_000)
             guard let self, !Task.isCancelled, self.gateOpen, self.heardAt == saidAt else { return }
             if words <= 12 {
                 self.gateHuman("\"\(text.suffix(60))\"")
