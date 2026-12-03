@@ -6,6 +6,11 @@ import Foundation
 enum GoogleCalendar {
     static let calendarID = "oliver@clarityconsulting.io"
     static var isConnected: Bool { Keychain.read(.googleRefresh) != nil }
+    /// Google said this account can add events to Oliver's calendar (from the last access check).
+    static var canBook: Bool {
+        get { isConnected && UserDefaults.standard.bool(forKey: "googleCanBook") }
+        set { UserDefaults.standard.set(newValue, forKey: "googleCanBook") }
+    }
 
     struct GError: LocalizedError { let message: String; var errorDescription: String? { message } }
 
@@ -115,8 +120,8 @@ enum GoogleCalendar {
             if code == 404 { return "This account doesn't have Oliver's calendar added. Add it in Google Calendar first." }
             guard code == 200 else { return "Couldn't check (HTTP \(code)). Try Sign in again." }
             switch j["accessRole"] as? String {
-            case "owner", "writer": return "✓ Can book on \(calendarID)"
-            case let role?: return "Only \(role) access to \(calendarID). Ask Oliver for \"Make changes to events.\""
+            case "owner", "writer": canBook = true; return "✓ Can book on \(calendarID)"
+            case let role?: canBook = false; return "Only \(role) access to \(calendarID). Ask Oliver for \"Make changes to events.\""
             default: return "Couldn't read your access level."
             }
         } catch { return error.localizedDescription }
