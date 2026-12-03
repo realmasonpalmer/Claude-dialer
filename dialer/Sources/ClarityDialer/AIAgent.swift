@@ -19,11 +19,6 @@ final class AIAgent {
     nonisolated static let ambienceGain = 0.1
     /// The helper model GPT-Live hands booking to (it runs the book_meeting tool).
     nonisolated static let backendModel = "gpt-6-luna"
-    nonisolated static let model = "gpt-realtime"
-    /// Used if OpenAI turns down the main model name.
-    nonisolated static let backupModel = "gpt-realtime"
-    /// Realtime (backup) voices. GPT-Live has more (Meridian, Gleam...).
-    nonisolated static let realtimeVoices = ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
     nonisolated static let voices = ["meridian", "cedar", "marin", "gleam", "cinder", "delta", "vesper", "halo", "stone", "willow", "ripple", "pearl", "quartz", "beacon", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
 
     /// Someone picked up: start talking.
@@ -249,55 +244,5 @@ final class AIAgent {
         status = "Agent on the call (GPT-Live, \(voice.capitalized))"
         Log.add("ai", "agent started for \(lead?.name ?? "?") on \(Self.liveModel)")
         return nil
-    }
-
-    /// Asks the Live API (gpt-live-1.1) for a session and logs exactly what comes back, so we
-    /// learn its format. Doesn't affect the call.
-    nonisolated static func probeLive(key: String, instructions: String, voice: String) async {
-        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/live/sessions")!)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 8
-        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "gpt-live-1.1", "instructions": "test", "voice": voice])
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            await Log.add("openai", "LIVE API probe /v1/live/sessions HTTP \(code): \(String(decoding: data.prefix(1500), as: UTF8.self))")
-        } catch {
-            await Log.add("openai", "LIVE API probe failed: \(error.localizedDescription)")
-        }
-    }
-
-    nonisolated static func clientSecret(key: String, instructions: String, voice: String, model: String) async throws -> String {
-        let tool: [String: Any] = [
-            "type": "function", "name": "book_meeting",
-            "description": "Books a 30 minute meeting with Oliver at one of the open times.",
-            "parameters": [
-                "type": "object",
-                "properties": [
-                    "start": ["type": "string", "description": "The start value from the open times list, like 2026-12-03T10:00"],
-                    "email": ["type": "string", "description": "Their email for the invite"],
-                ],
-                "required": ["start", "email"],
-            ],
-        ]
-        let body: [String: Any] = ["session": [
-            "type": "realtime", "model": model, "instructions": instructions,
-            "audio": ["output": ["voice": voice]], "tools": [tool],
-        ]]
-        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/realtime/client_secrets")!)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        await Log.add("openai", "client_secrets (\(model)) HTTP \(code)\(code == 200 ? "" : ": " + String(decoding: data.prefix(400), as: UTF8.self))")
-        guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let v = (j["value"] as? String) ?? ((j["client_secret"] as? [String: Any])?["value"] as? String) else {
-            throw NSError(domain: "OpenAI", code: code, userInfo: [NSLocalizedDescriptionKey: "OpenAI \(code): \(String(decoding: data.prefix(300), as: UTF8.self))"])
-        }
-        return v
     }
 }

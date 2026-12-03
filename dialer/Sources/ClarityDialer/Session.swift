@@ -192,6 +192,7 @@ final class Session {
         phoneTree = false
         badNumber = false
         vmAt = nil
+        closeGate()
         vmTask?.cancel(); vmTask = nil
         heardText = ""
         heardAt = .distantPast
@@ -265,7 +266,7 @@ final class Session {
             attempt = a
             if c.answeredAt != nil, state == .dialing {
                 state = .live
-                if isLive { AIAgent.shared.start(lead: lead, settings: settings, script: store.script?.render(for: lead, rep: settings.repName) ?? "") }
+                if isLive, settings.useAIAgent { openGate() }
             }
             if c.isOver {
                 a.endedAt = c.endedAt ?? Date()
@@ -286,6 +287,7 @@ final class Session {
     private func callEnded(answered: Bool) {
         if let id = attempt?.aircallCallID { finishedCallIDs.insert(id) }
         vmTask?.cancel(); vmTask = nil
+        closeGate()
         ScreenerListener.shared.end()
         AIAgent.shared.stop()
         if isLive { LiveTranscript.shared.stop() }
@@ -344,6 +346,7 @@ final class Session {
         guard onCall, !repSpoke else { return }
         repSpoke = true
         attempt?.repSpoke = true
+        if gateOpen { closeGate("you're talking, so the AI stays off") }
         Log.add("call", "you're talking: from here only words no person says count as voicemail")
     }
 
@@ -362,6 +365,7 @@ final class Session {
         if Screener.detects(text) {
             screened = true
             attempt?.screenerHeard = true
+            if gateOpen { closeGate("call screener, left to you") }
             Log.add("call", "call screener: \"\(text.suffix(80))\" -> waiting for the person")
             message = "Call screener: say your name and reason. The app waits for them."
             return
@@ -373,13 +377,62 @@ final class Session {
         }
         // Once you've spoken it's a person: only words no person says still mean voicemail.
         let isVoicemail = repSpoke ? Voicemail.certain(text) : (Voicemail.detects(text, earlyInCall: early) || Voicemail.longGreeting(text, earlyInCall: early))
-        if isVoicemail { voicemailHeard(text) }
+        if isVoicemail { voicemailHeard(text) } else if gateOpen { gateHeard(text) }
+    }
+
+    // MARK: Voicemail gate (the AI only talks to a real person)
+
+    /// True from pickup until we know who answered.
+    private var gateOpen = false
+    private var gateTask: Task<Void, Never>?
+
+    /// Pickup seen: listen first, start the AI only for a person.
+    private func openGate() {
+        closeGate()
+        gateOpen = true
+        Log.add("ai", "gate: listening to who answered")
+        gateTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard let self, !Task.isCancelled, self.gateOpen, self.heardText.isEmpty else { return }
+            self.gateHuman("silence for 6 s, the AI says hello")
+        }
+    }
+
+    private func closeGate(_ why: String? = nil) {
+        if let why, gateOpen { Log.add("ai", "gate: \(why)") }
+        gateOpen = false
+        gateTask?.cancel(); gateTask = nil
+    }
+
+    /// Words heard while the gate is open. A short greeting then a pause means a person.
+    private func gateHeard(_ text: String) {
+        let words = text.split(separator: " ").count
+        gateTask?.cancel()
+        let saidAt = heardAt
+        gateTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard let self, !Task.isCancelled, self.gateOpen, self.heardAt == saidAt else { return }
+            if words <= 12 {
+                self.gateHuman("\"\(text.suffix(60))\"")
+            } else {
+                // Long talking with no voicemail words yet: wait. A recording keeps going.
+                Log.add("ai", "gate: long greeting (\(words) words), still listening")
+            }
+        }
+    }
+
+    private func gateHuman(_ why: String) {
+        closeGate()
+        Log.add("ai", "gate: human (\(why)) -> starting the AI")
+        AIAgent.shared.start(lead: lead, settings: settings, script: store.script?.render(for: lead, rep: settings.repName) ?? "")
     }
 
     private func voicemailHeard(_ text: String) {
         guard let lead else { return }
         vmAt = Date()
         attempt?.voicemailHeard = true
+        if gateOpen { closeGate("voicemail, the AI stays off") }
+        if AIAgent.shared.active { Log.add("ai", "gate: voicemail heard after the AI started -> stopping the AI"); AIAgent.shared.stop() }
         let dialsToday = history.dates(lead.id).filter { Calendar.current.isDateInToday($0) }.count
         let action = Rules.onBeep(dialsToday: dialsToday, step: currentStep, settings)
         Log.add("call", "voicemail: \"\(text.suffix(80))\" (dial \(dialsToday) today, callTwice=\(settings.callTwice), drop=\(settings.voicemailDrop)) -> \(action)")

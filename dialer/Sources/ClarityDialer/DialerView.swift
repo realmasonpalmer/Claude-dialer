@@ -772,31 +772,3 @@ struct OliverTimes: View {
         return f.string(from: d)
     }
 }
-
-/// The gear next to Book meeting: the Calendly links.
-struct CalendarSettingsButton: View {
-    @State private var open = false
-    @AppStorage("calendlyURL") private var calendlyURL = "https://calendly.com/clarity_consulting"
-    @AppStorage("calendlyEventURL") private var calendlyEventURL = ""
-    private var oc: OliverCalendar { OliverCalendar.shared }
-
-    var body: some View {
-        Button { open.toggle() } label: { Image(systemName: "gearshape.fill").frame(height: 18) }
-            .buttonStyle(BrandQuietButton())
-            .help("Calendar settings")
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Calendar settings").font(.headline)
-                    Text("Calendly link").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    TextField("https://calendly.com/…", text: $calendlyURL).textFieldStyle(.roundedBorder)
-                    Text("Meeting link (Oliver's times come from here)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    TextField("https://calendly.com/clarity_consulting/30min", text: $calendlyEventURL).textFieldStyle(.roundedBorder)
-                        .onSubmit { oc.refresh() }
-                        .onChange(of: calendlyEventURL) { _, _ in oc.refresh() }
-                    Button("Refresh times") { oc.refresh() }.buttonStyle(BrandQuietButton())
-                }
-                .padding(16)
-                .frame(width: 320)
-            }
-    }
-}
