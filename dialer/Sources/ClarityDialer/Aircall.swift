@@ -573,14 +573,21 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 ctx2.decodeAudioData(bytes.buffer, function (buf) {
                   var fade = 4, dur = buf.duration;
                   dbg('ambience', 'playing ' + dur.toFixed(0) + 's loop, low-pass 3500 Hz, gain ' + self.ambienceGain.toFixed(3) + ', 4s crossfade');
+                  // Equal-power curves: the two copies overlap without a volume dip.
+                  var up = new Float32Array(64), down = new Float32Array(64);
+                  for (var k = 0; k < 64; k++) { up[k] = Math.sin(k / 63 * Math.PI / 2); down[k] = Math.cos(k / 63 * Math.PI / 2); }
+                  var len = Math.max(fade * 3, dur - 2);
                   function play(at) {
                     if (state.stop) return;
-                    var src = ctx2.createBufferSource(); src.buffer = buf;
+                    // Each pass starts somewhere new in the clip, so the loop point keeps moving.
+                    var offset = Math.random() * Math.max(0, dur - len);
+                    var src = ctx2.createBufferSource(); src.buffer = buf; src.loop = true;
                     var g = ctx2.createGain();
-                    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + fade);
-                    g.gain.setValueAtTime(1, at + dur - fade); g.gain.linearRampToValueAtTime(0, at + dur);
-                    src.connect(g); g.connect(lp); src.start(at); src.stop(at + dur);
-                    var next = at + dur - fade;
+                    g.gain.setValueAtTime(0, at);
+                    g.gain.setValueCurveAtTime(up, at, fade);
+                    g.gain.setValueCurveAtTime(down, at + len - fade, fade);
+                    src.connect(g); g.connect(lp); src.start(at, offset); src.stop(at + len);
+                    var next = at + len - fade;
                     state.timers.push(setTimeout(function () { play(next); }, Math.max(0, (next - ctx2.currentTime - 2) * 1000)));
                   }
                   play(ctx2.currentTime + 0.05);
