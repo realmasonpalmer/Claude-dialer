@@ -147,6 +147,36 @@ final class AIAgent {
         callerName(script: scriptBody, prompt: settings.agentPrompt) ?? settings.repName
     }
 
+    /// Everything we know about who we're calling, so the AI can ask for the exact person.
+    nonisolated static func record(_ lead: Lead?) -> String {
+        guard let l = lead else { return "" }
+        func line(_ label: String, _ v: String?) -> String? {
+            guard let v = v?.trimmingCharacters(in: .whitespaces), !v.isEmpty else { return nil }
+            return "- \(label): \(v)"
+        }
+        let place = [l.city, l.state].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        let found = WebsiteReader.saved(l.id)
+        let rows = [
+            line("Person to reach", l.firstName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : l.name),
+            line("Title", l.title),
+            line("Company", l.company),
+            line("Location", place),
+            line("Time zone", l.zone.map { "\($0.label)" }),
+            line("Industry", l.industry),
+            line("Website", l.website),
+            line("Phone we're dialing", l.dialNumber),
+            line("Salesforce status", l.status),
+            found.map { "- Found by research: \($0.fullName), \($0.title)\($0.source.isEmpty ? "" : " (source: \($0.source))")" },
+        ].compactMap { $0 }
+        guard !rows.isEmpty else { return "" }
+        return """
+        Who you're calling (from Salesforce):
+        \(rows.joined(separator: "\n"))
+        At the front desk, ask for them by first name ("Is Sarah in?"). If there might be more than one person with that name, \
+        or the receptionist asks "which one?", use their full name and title ("Sarah Jones, your firm administrator").
+        """
+    }
+
     nonisolated static func instructions(settings: OutboundSettings, lead: Lead?, script: String, slots: [Date]) -> String {
         let rep = callerName(script: script, prompt: settings.agentPrompt) ?? settings.repName
         let body = Merge.fill(settings.agentPrompt.replacingOccurrences(of: "{{Script}}", with: script, options: .caseInsensitive),
@@ -167,6 +197,8 @@ final class AIAgent {
         let noName = (lead?.firstName.trimmingCharacters(in: .whitespaces) ?? "").isEmpty
         return """
         \(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
+
+        \(record(lead))
 
         Their email on file from Salesforce: \((lead?.email).flatMap { $0.isEmpty ? nil : $0 } ?? "none, so ask for it and spell it back")
         To confirm it, read it back and ask "Is that still the best email?" Use it unless they give a new one.

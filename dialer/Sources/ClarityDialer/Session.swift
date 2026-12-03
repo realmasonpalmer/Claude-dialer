@@ -246,7 +246,7 @@ final class Session {
             return
         }
         Log.add("research", "\(lead.company): ask for \(f.fullName) (\(f.title)) from \(f.source)")
-        if let i = queue.firstIndex(where: { $0.id == lead.id }) { queue[i].firstName = f.firstName }
+        if let i = queue.firstIndex(where: { $0.id == lead.id }) { queue[i].firstName = f.firstName; queue[i].name = f.fullName; queue[i].title = f.title }
     }
 
     /// Look up the next few people in the background so the dial doesn't wait.

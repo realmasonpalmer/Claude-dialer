@@ -90,11 +90,15 @@ struct Script: Codable, Identifiable, Hashable, Sendable {
 }
 
 enum Merge {
-    static let fields = ["FirstName", "Name", "Company", "Title", "City", "Rep", "Email", "Phone"]
+    static let fields = ["FirstName", "LastName", "Name", "Company", "Title", "City", "Rep", "Email", "Phone"]
 
     static func fill(_ text: String, lead: Lead?, rep: String) -> String {
         let values: [String: String] = [
             "FirstName": lead?.firstName ?? "",
+            "LastName": lead.map { l in
+                let n = l.name.trimmingCharacters(in: .whitespaces), f = l.firstName.trimmingCharacters(in: .whitespaces)
+                return !f.isEmpty && n.hasPrefix(f + " ") ? String(n.dropFirst(f.count + 1)) : ""
+            } ?? "",
             "Name": lead?.name ?? "",
             "Company": lead?.company ?? "",
             "Title": lead?.title ?? "",
