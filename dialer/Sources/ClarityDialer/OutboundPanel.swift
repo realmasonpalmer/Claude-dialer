@@ -210,14 +210,24 @@ struct VoiceTuning: View {
             row("Room acoustics", $store.settings.roomPct)
             row("Background ambience", Binding(get: { store.settings.officeAmbience ? store.settings.ambiencePct : 0 },
                                                set: { store.settings.ambiencePct = $0; store.settings.officeAmbience = $0 > 0 }))
+            Divider()
+            Text("Script flexibility").font(.headline)
+            Text("The script is a roadmap, not a word-for-word read.").font(.caption).foregroundStyle(.secondary)
+            row("Script adherence", $store.settings.scriptAdherence)
+            row("Wording flexibility", $store.settings.wordingFlex)
+            row("Conversational improvisation", $store.settings.improvisation)
+            row("Repetition avoidance", $store.settings.repetitionAvoid)
+            row("Off-topic tolerance", $store.settings.offTopic)
             HStack {
                 Button("Reset to suggested") {
                     store.settings.micMovement = 1; store.settings.tonePct = 20; store.settings.roomPct = 5
                     store.settings.ambiencePct = 5; store.settings.officeAmbience = true
+                    store.settings.scriptAdherence = 90; store.settings.wordingFlex = 80; store.settings.improvisation = 65
+                    store.settings.repetitionAvoid = 90; store.settings.offTopic = 25
                 }
                 Button(copied ? "Copied" : "Copy configuration") {
                     let s = store.settings
-                    let text = "Mic gain variation \(Int(s.micMovement * 25))%, tone variation \(Int(s.tonePct))%, room \(Int(s.roomPct))%, ambience \(Int(s.officeAmbience ? s.ambiencePct : 0))%"
+                    let text = "Mic gain variation \(Int(s.micMovement * 25))%, tone variation \(Int(s.tonePct))%, room \(Int(s.roomPct))%, ambience \(Int(s.officeAmbience ? s.ambiencePct : 0))%, script adherence \(Int(s.scriptAdherence))%, wording \(Int(s.wordingFlex))%, improvisation \(Int(s.improvisation))%, repetition avoidance \(Int(s.repetitionAvoid))%, off-topic \(Int(s.offTopic))%"
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); copied = true
                 }
                 Spacer()

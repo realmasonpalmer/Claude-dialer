@@ -109,6 +109,24 @@ final class AIAgent {
 
     // MARK: Prompt
 
+    /// Turns the 5 flexibility sliders into plain rules for the model.
+    nonisolated static func flexibility(_ s: OutboundSettings) -> String {
+        func lvl(_ v: Double, _ lo: String, _ mid: String, _ hi: String) -> String { v < 34 ? lo : v < 67 ? mid : hi }
+        return """
+        How to use the script: it is a roadmap, not a transcript.
+        - Follow its conversation stages and business goals in order. Keep every required fact, question and disclosure.
+        - Never ask a question they already answered. Never repeat a pitch unless they need it clarified.
+        - Don't reuse the same acknowledgment or transition. Repeat info only when it clearly helps.
+        - When they interrupt, deal with that first, then go back to the next unfinished goal.
+        - Allow natural detours without losing where the call is going.
+        Script adherence \(Int(s.scriptAdherence))%: \(lvl(s.scriptAdherence, "use the script loosely as a guide.", "cover the main stages, skipping what doesn't fit.", "hit every stage and goal of the script."))
+        Wording flexibility \(Int(s.wordingFlex))%: \(lvl(s.wordingFlex, "stay close to the script's exact words.", "paraphrase lightly.", "put it in your own words to fit this person."))
+        Improvisation \(Int(s.improvisation))%: \(lvl(s.improvisation, "rarely add anything not in the script.", "add short natural lines when it helps.", "react freely and personally to what they say."))
+        Repetition avoidance \(Int(s.repetitionAvoid))%: \(lvl(s.repetitionAvoid, "some repeating is fine.", "try not to repeat yourself.", "never repeat a phrase, question or point."))
+        Off-topic tolerance \(Int(s.offTopic))%: \(lvl(s.offTopic, "if they drift, answer briefly and steer back right away.", "allow a short tangent, then steer back.", "follow tangents comfortably before steering back."))
+        """
+    }
+
     nonisolated static func instructions(settings: OutboundSettings, lead: Lead?, script: String, slots: [Date]) -> String {
         let body = Merge.fill(settings.agentPrompt.replacingOccurrences(of: "{{Script}}", with: script, options: .caseInsensitive),
                               lead: lead, rep: settings.repName)
@@ -124,6 +142,8 @@ final class AIAgent {
 
         Oliver's open 30 minute times (\(TimeZone.current.identifier)):
         \(times)
+
+        \(flexibility(settings))
 
         Speak warmly, casually and expressively, like a friendly person on the phone. Use contractions, \
         natural pauses, varied pacing and subtle emotional inflection. Keep turns short and leave room for them.

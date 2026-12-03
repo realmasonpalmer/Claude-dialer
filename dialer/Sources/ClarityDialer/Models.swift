@@ -142,6 +142,12 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     var tonePct = 20.0             // slow tone wander: 20% = ±1 dB
     var roomPct = 5.0              // small-room echo level
     var ambiencePct = 5.0          // office sound: 5% = -20 dB on the clip, 0 = off
+    // How the AI follows the script (turned into prompt text)
+    var scriptAdherence = 90.0
+    var wordingFlex = 80.0
+    var improvisation = 65.0
+    var repetitionAvoid = 90.0
+    var offTopic = 25.0
 
     static let defaultAgentPrompt = """
     You are calling {{FirstName}} at {{Company}} on behalf of {{Rep}} at Clarity Consulting. \
@@ -178,6 +184,11 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         tonePct = v(.tonePct, d.tonePct)
         roomPct = v(.roomPct, d.roomPct)
         ambiencePct = v(.ambiencePct, d.ambiencePct)
+        scriptAdherence = v(.scriptAdherence, d.scriptAdherence)
+        wordingFlex = v(.wordingFlex, d.wordingFlex)
+        improvisation = v(.improvisation, d.improvisation)
+        repetitionAvoid = v(.repetitionAvoid, d.repetitionAvoid)
+        offTopic = v(.offTopic, d.offTopic)
     }
 }
 
