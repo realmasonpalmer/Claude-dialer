@@ -51,6 +51,7 @@ private struct LiveLogView: View {
                 Button("Start AI now") { startAI() }
                     .help("Starts the AI on this call even if the checkbox is off.")
                 Button("Stop AI") { AIAgent.shared.stop() }
+                Button("AI call history") { AICallLog.shared.reveal() }
                 Button(copied ? "Copied" : "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(shown.joined(separator: "\n"), forType: .string)

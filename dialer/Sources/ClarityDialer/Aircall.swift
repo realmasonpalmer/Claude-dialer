@@ -609,6 +609,12 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 return dest.stream.getAudioTracks()[0];
               } catch (e) { dbg('ambience', 'mix failed, sending the AI voice alone: ' + e); return aiTrack; }
             },
+            // Writes one spoken turn to the AI call record.
+            flushTx: function () {
+              var text = (this.txBuf || '').split('  ').join(' ').trim();
+              if (text) dbg('aicall', this.txWho + ': ' + text);
+              this.txBuf = ''; this.txWho = null;
+            },
             stopAmbience: function () {
               var a = this.amb; this.amb = null;
               if (!a) return;
@@ -652,6 +658,12 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                       post({ kind: 'aiTool', name: ne.item.name, id: ne.item.call_id, args: ne.item.arguments });
                     return;
                   }
+                  if (t === 'session.output_transcript.delta' || t === 'session.input_transcript.delta') {
+                    var who = /output/.test(t) ? 'AI' : 'Them', piece = m.delta || m.text || m.transcript || '';
+                    if (self.txWho && self.txWho !== who) self.flushTx();
+                    self.txWho = who; self.txBuf = (self.txBuf || '') + piece;
+                    clearTimeout(self.txT); self.txT = setTimeout(function () { self.flushTx(); }, 1500);
+                  }
                   if (/delta$/.test(t)) { self.counts[t] = (self.counts[t] || 0) + 1; if (self.counts[t] === 1) dbg('openai', t + ' (first; more are counted)'); return; }
                   var extra = '';
                   if (t === 'error' || /rejected|failed/.test(t)) { extra = ' ' + JSON.stringify(m.error || m).slice(0, 400); post({ kind: 'ai', text: 'agent error: ' + extra }); }
@@ -690,6 +702,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             // The rep takes over: their mic goes back on the call, the agent hangs up.
             stop: function (quiet) {
               var call = window.__clarityCall || {};
+              try { clearTimeout(this.txT); this.flushTx(); } catch (e) {}
               try { if (call.sender && call.mic) call.sender.replaceTrack(call.mic).then(function () { if (!quiet) dbg('route', 'your mic is back on the call'); }); } catch (e) { dbg('route', 'mic restore failed: ' + e); }
               try { if (this.live && this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify({ type: 'session.close' })); } catch (e) {}
               try { var oldPC = this.pc; if (oldPC) setTimeout(function () { try { oldPC.close(); } catch (e) {} }, this.live ? 1500 : 0); } catch (e) {}

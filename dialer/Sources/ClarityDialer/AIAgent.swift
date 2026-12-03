@@ -34,6 +34,7 @@ final class AIAgent {
         guard let key = Keychain.read(.openai) else { status = "Add your OpenAI key in Settings (⌘,)"; Log.add("ai", "no OpenAI key saved"); return }
         self.lead = lead
         active = true
+        AICallLog.shared.begin(lead: lead)
         status = "Agent starting…"
         Task {
             do {
@@ -59,10 +60,12 @@ final class AIAgent {
         status = ""
         Task { await AircallPhone.shared.stopAgent() }
         Log.add("ai", "agent stopped")
+        AICallLog.shared.endSoon()
     }
 
     private func fail(_ why: String) {
         active = false
+        AICallLog.shared.endSoon()
         status = "GPT-Live didn't connect. Call hung up."
         Log.add("ai", "failed: \(why)")
         Task { await AircallPhone.shared.stopAgent() }

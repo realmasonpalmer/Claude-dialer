@@ -24,6 +24,7 @@ final class Log {
     private func write(_ entry: String) {
         let line = "\(stamp.string(from: Date()))  \(entry)"
         lines.append(line)
+        AICallLog.shared.capture(entry)
         if lines.count > 1500 { lines.removeFirst(lines.count - 1500) }
         guard let data = (line + "\n").data(using: .utf8) else { return }
         if let h = try? FileHandle(forWritingTo: url) {
