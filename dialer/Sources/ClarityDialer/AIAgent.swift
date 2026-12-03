@@ -254,6 +254,8 @@ final class AIAgent {
         natural pauses, varied pacing and subtle emotional inflection. Keep turns short and leave room for them.
         You are an AI assistant. If asked whether you are an AI, say so honestly. Your name and who you call for come only from the instructions above.
         If they ask not to be called again, apologize and say you'll take them off the list.
+        If you hear an automated phone menu or recording ("press 1 for...", "dial by name"), say nothing at all: \
+        the app presses the keys for you. Only speak to a live person.
         When the call is done, end with a clear goodbye like "Thanks, have a great day. Bye." The call hangs up \
         right after your goodbye, so only say it when you are finished, and never mid-call.
 

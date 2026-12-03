@@ -909,6 +909,15 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
         Log.add("route", "your mic \(on ? "muted for the AI" : "back on") (\(r.map { "\($0 ?? "")" } ?? "?"))")
     }
 
+    /// Presses phone keys on the call (real keypad tones, like tapping Aircall's keypad).
+    func pressKeys(_ keys: String) async -> Bool {
+        let js = "var c = window.__clarityCall || {}; var s = c.sender; if (!s || !s.dtmf) return 'no dtmf'; s.dtmf.insertTones(k, 160, 90); return 'ok';"
+        let r = try? await webView.callAsyncJavaScript(js, arguments: ["k": keys], in: callFrame, contentWorld: .page)
+        let ok = (r as? String) == "ok"
+        Log.add("menu", "pressed \(keys): \(ok ? "tones sent" : "FAILED (\(r.map { "\($0 ?? "")" } ?? "no answer"))")")
+        return ok
+    }
+
     func stopAgent() async {
         _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.stop() : 'none';", arguments: [:], in: callFrame, contentWorld: .page)
     }

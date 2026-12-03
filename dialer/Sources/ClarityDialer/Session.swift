@@ -198,6 +198,7 @@ final class Session {
         repSpoke = false
         screened = false
         phoneTree = false
+        menuTask?.cancel(); menuTask = nil; menuKeys = []; menuStarted = nil
         badNumber = false
         vmAt = nil
         closeGate()
@@ -405,6 +406,9 @@ final class Session {
             message = "Call screener: say your name and reason. The app waits for them."
             return
         }
+        if !repSpoke, settings.useAIAgent, Keychain.read(.anthropic) != nil, PhoneTree.detects(text) {
+            return menuHeard(text)
+        }
         if !repSpoke, PhoneTree.detects(text) {
             phoneTree = true
             Log.add("call", "phone menu: \"\(text.suffix(80))\" -> hanging up, next person")
@@ -426,6 +430,8 @@ final class Session {
         closeGate()
         gateOpen = true
         Log.add("ai", "gate: listening to who answered")
+        // After pressing menu keys, silence is hold music or ringing: wait for a voice instead.
+        guard menuStarted == nil else { return }
         gateTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard let self, !Task.isCancelled, self.gateOpen, self.heardText.isEmpty else { return }
@@ -441,6 +447,11 @@ final class Session {
 
     /// Words heard while the gate is open. A short greeting then a pause means a person.
     private func gateHeard(_ text: String) {
+        let low = text.lowercased()
+        if ["please hold", "your call is important", "connecting you", "transfer your call", "while we connect", "all of our", "next available"].contains(where: { low.contains($0) }) {
+            Log.add("ai", "gate: hold message, still waiting for a person")
+            return
+        }
         let words = text.split(separator: " ").count
         gateTask?.cancel()
         let saidAt = heardAt
@@ -452,6 +463,56 @@ final class Session {
             } else {
                 // Long talking with no voicemail words yet: wait. A recording keeps going.
                 Log.add("ai", "gate: long greeting (\(words) words), still listening")
+            }
+        }
+    }
+
+    // MARK: Phone menus on AI calls (the app presses keys; the AI never talks to a menu)
+
+    private var menuKeys: [String] = []
+    private var menuTask: Task<Void, Never>?
+    private var menuStarted: Date?
+
+    private func menuHeard(_ text: String) {
+        guard let lead else { return }
+        closeGate()
+        if AIAgent.shared.active { Log.add("menu", "phone menu while the AI was talking: stopping the AI"); AIAgent.shared.stop(); Task { try? await Task.sleep(for: .milliseconds(600)); await AircallPhone.shared.muteRep(true) } }
+        if menuStarted == nil { menuStarted = Date(); menuKeys = [] }
+        guard Date().timeIntervalSince(menuStarted!) < 150, menuKeys.count < 6 else {
+            phoneTree = true
+            Log.add("menu", "phone menu: couldn't reach a person -> hanging up")
+            return hangUp()
+        }
+        // Let the menu finish its sentence before deciding.
+        menuTask?.cancel()
+        let saidAt = heardAt
+        menuTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard let self, !Task.isCancelled, self.heardAt == saidAt, self.onCall else { return }
+            do {
+                let c = try await PhoneMenu.choose(menu: String(text.suffix(700)), lead: lead, tried: self.menuKeys)
+                guard !Task.isCancelled, self.onCall else { return }
+                Log.add("menu", "\(c.action) \(c.keys): \(c.why)")
+                switch c.action {
+                case "press" where !c.keys.isEmpty:
+                    self.menuKeys.append(c.keys)
+                    _ = await AircallPhone.shared.pressKeys(c.keys)
+                    // Listen fresh: the next thing is another menu, hold music or a person.
+                    ScreenerListener.shared.begin()
+                    self.heardText = ""
+                    self.openGate()
+                case "hang_up":
+                    self.phoneTree = true
+                    self.hangUp()
+                default:
+                    break // wait for more of the menu
+                }
+            } catch {
+                Log.add("menu", "couldn't decide (\(error.localizedDescription)): pressing 0 for the operator")
+                self.menuKeys.append("0")
+                _ = await AircallPhone.shared.pressKeys("0")
+                ScreenerListener.shared.begin()
+                self.openGate()
             }
         }
     }
