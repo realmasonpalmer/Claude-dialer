@@ -12,6 +12,7 @@ final class OliverCalendar {
     private(set) var slots: [Slot] = []
     private(set) var status = ""
     private(set) var loadedAt = Date.distantPast
+    private(set) var source = ""
     private var timer: Timer?
 
     func start() {
@@ -36,10 +37,26 @@ final class OliverCalendar {
     static let dayStart = 9, dayEnd = 17, minutes = 30
 
     func load() async {
+        if GoogleCalendar.isConnected {
+            do {
+                let now = Date()
+                let busy = try await GoogleCalendar.busy(from: now, to: now.addingTimeInterval(10 * 86400))
+                let times = Self.freeSlots(busy: busy, now: now)
+                slots = times.map { Slot(start: $0) }
+                loadedAt = Date()
+                source = "live from Google"
+                status = times.isEmpty ? "No open times in the next 5 working days" : ""
+                Log.add("calendar", "Google live: \(busy.count) busy blocks, \(times.count) open times")
+                return
+            } catch {
+                Log.add("calendar", "Google live check failed (\(error.localizedDescription)): using the public feed")
+            }
+        }
         do {
             let times = try await Self.icsTimes(Self.icsURL)
             slots = times.map { Slot(start: $0) }
             loadedAt = Date()
+            source = "public feed (can lag; sign in to Google in Settings for live times)"
             status = times.isEmpty ? "No open times in the next 5 working days" : ""
             Log.add("calendar", "Oliver's Google Calendar: \(times.count) open times, first \(times.first.map { $0.formatted() } ?? "none")")
             return

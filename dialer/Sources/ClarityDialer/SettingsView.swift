@@ -99,7 +99,7 @@ private struct ConnectionsTab: View {
                     Button(GoogleCalendar.isConnected ? "Sign in again" : "Sign in with Google") {
                         googleStatus = "Finish in your browser…"
                         Task {
-                            do { try await GoogleCalendar.signIn(clientID: googleID.trimmed, secret: googleSecret.trimmed); googleStatus = await GoogleCalendar.checkAccess() }
+                            do { try await GoogleCalendar.signIn(clientID: googleID.trimmed, secret: googleSecret.trimmed); googleStatus = await GoogleCalendar.checkAccess(); OliverCalendar.shared.refresh() }
                             catch { googleStatus = error.localizedDescription }
                         }
                     }

@@ -20,7 +20,7 @@ enum GoogleCalendar {
             .init(name: "response_type", value: "code"),
             .init(name: "client_id", value: clientID),
             .init(name: "redirect_uri", value: LoopbackLogin.redirectURI),
-            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"),
+            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.freebusy"),
             .init(name: "access_type", value: "offline"),
             .init(name: "prompt", value: "consent"),
             .init(name: "code_challenge", value: challenge),
@@ -65,6 +65,30 @@ enum GoogleCalendar {
         let t = try await token(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": id, "client_secret": secret])
         guard let a = t["access_token"] as? String else { throw GError(message: "Google gave no access token.") }
         return a
+    }
+
+    /// Oliver's busy times, live from Google (includes invites he hasn't answered yet).
+    static func busy(from: Date, to: Date) async throws -> [DateInterval] {
+        let token = try await accessToken()
+        let iso = ISO8601DateFormatter()
+        var req = URLRequest(url: URL(string: "https://www.googleapis.com/calendar/v3/freeBusy")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "timeMin": iso.string(from: from), "timeMax": iso.string(from: to), "items": [["id": calendarID]],
+        ])
+        let (d, r) = try await URLSession.shared.data(for: req)
+        let code = (r as? HTTPURLResponse)?.statusCode ?? 0
+        let j = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
+        guard code == 200, let cal = (j["calendars"] as? [String: Any])?[calendarID] as? [String: Any] else {
+            throw GError(message: "freeBusy HTTP \(code): \(String(decoding: d.prefix(300), as: UTF8.self))")
+        }
+        if let errs = cal["errors"] as? [[String: Any]], !errs.isEmpty { throw GError(message: "freeBusy: \(errs)") }
+        return ((cal["busy"] as? [[String: Any]]) ?? []).compactMap { b in
+            guard let s = (b["start"] as? String).flatMap(iso.date), let e = (b["end"] as? String).flatMap(iso.date), e > s else { return nil }
+            return DateInterval(start: s, end: e)
+        }
     }
 
     /// Checks the signed-in account can add events to Oliver's calendar. Returns a short line for Settings.

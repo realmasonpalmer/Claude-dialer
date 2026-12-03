@@ -732,7 +732,7 @@ struct OliverTimes: View {
                     Text("updated \(oc.loadedAt.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(Brand.muted)
                 }
             }
-            Text("From Oliver's Google Calendar").font(.caption2).foregroundStyle(Brand.muted)
+            Text("Oliver's Google Calendar\(oc.source.isEmpty ? "" : ", " + oc.source)").font(.caption2).foregroundStyle(Brand.muted)
             if !oc.status.isEmpty { Text(oc.status).font(.caption).foregroundStyle(.orange) }
             ForEach(Array(shown.enumerated()), id: \.offset) { _, day in
                 VStack(alignment: .leading, spacing: 2) {
