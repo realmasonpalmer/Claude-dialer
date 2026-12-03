@@ -22,7 +22,7 @@ final class AIAgent {
     nonisolated static let voices = ["meridian", "cedar", "marin", "gleam", "cinder", "delta", "vesper", "halo", "stone", "willow", "ripple", "pearl", "quartz", "beacon", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
 
     /// Someone picked up: start talking.
-    func start(lead: Lead?, settings: OutboundSettings, script: String, force: Bool = false) {
+    func start(lead: Lead?, settings: OutboundSettings, script: String, force: Bool = false, greeting: String = "") {
         Log.add("ai", "pickup seen: checkbox=\(settings.useAIAgent) force=\(force) alreadyOn=\(active)")
         guard settings.useAIAgent || force else { return }
         guard !active else { Log.add("ai", "already running: not starting twice"); return }
@@ -39,8 +39,9 @@ final class AIAgent {
                 let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: slots)
                 AICallLog.shared.setPrompt(prompt)
                 Log.add("ai", "instructions \"\(settings.currentAgentPrompt?.name ?? "Default")\": \(prompt.count) characters, \(slots.count) open times, voice=\(settings.currentVoice), name=\(callerName(settings) ?? "none given"), model=\(Self.liveModel)")
+                guard self.active else { Log.add("ai", "call ended before the AI connected: not starting"); return }
                 let liveVoice = Self.voices.contains(settings.currentVoice) ? settings.currentVoice : "meridian"
-                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, ambience: settings.officeAmbience ? settings.ambiencePct / 50 : 0, micMovement: settings.micMovement, tone: settings.tonePct / 20, room: settings.roomPct / 100) {
+                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, greeting: greeting, ambience: settings.officeAmbience ? settings.ambiencePct / 50 : 0, micMovement: settings.micMovement, tone: settings.tonePct / 20, room: settings.roomPct / 100) {
                     Log.add("openai", "GPT-Live didn't connect (\(why)): hanging up. No backup model.")
                     fail(why)
                     _ = await AircallPhone.shared.hangUp()
@@ -290,7 +291,7 @@ final class AIAgent {
 
     /// GPT-Live over WebRTC: the phone makes the offer, the app sends it to /v1/live/sessions with
     /// the key (the key never goes into the web page), and hands back the answer. nil = connected.
-    private func startLive(key: String, prompt: String, voice: String, lead: Lead?, ambience: Double, micMovement: Double, tone: Double, room: Double) async -> String? {
+    private func startLive(key: String, prompt: String, voice: String, lead: Lead?, greeting: String, ambience: Double, micMovement: Double, tone: Double, room: Double) async -> String? {
         let offer = await AircallPhone.shared.liveOffer(ambience: ambience, micMovement: micMovement, tone: tone, room: room)
         if offer.hasPrefix("ERR") { return offer }
         let tool: [String: Any] = [
@@ -314,7 +315,9 @@ final class AIAgent {
                 "audio": ["output": ["voice": voice]],
                 "input": [[
                     "type": "message", "role": "developer",
-                    "content": [["type": "input_text", "text": "The call just connected. Greet \(first) now in English, say who you are, then pause and listen."]],
+                    "content": [["type": "input_text", "text": greeting.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? "The call just connected and nobody has spoken yet. Say a short, warm \"Hi, is this \(first)?\" or \"Hello?\" in English, then listen."
+                        : "The call just connected. They answered with: \"\(greeting.suffix(200))\". Reply to that right away in English, as the next natural line of your script (front desk or the person), then listen."]],
                 ]],
                 "delegation": [
                     "type": "responses",

@@ -100,6 +100,12 @@ final class Session {
             AircallPhone.shared.onBeep = { [weak self] f, secs in self?.heardBeep(freq: f, seconds: secs) }
             AircallPhone.shared.onRepSpeech = { [weak self] in self?.repSpeaking() }
             ScreenerListener.shared.onText = { [weak self] text in self?.otherSideSaid(text) }
+            // The call transcript is the reliable ear (the second recognizer often hears nothing).
+            LiveTranscript.shared.onThem = { [weak self] line in
+                guard let self else { return }
+                self.themLines.append(line)
+                self.otherSideSaid(self.themLines.joined(separator: " "))
+            }
             spaceForHelp()
         }
     }
@@ -204,6 +210,7 @@ final class Session {
         closeGate()
         vmTask?.cancel(); vmTask = nil
         heardText = ""
+        themLines = []
         heardAt = .distantPast
         beepAt = nil
         if isLive { LiveTranscript.shared.reset() }
@@ -372,6 +379,7 @@ final class Session {
     private var vmTask: Task<Void, Never>?
     /// Everything the other side has said so far, and when it last changed.
     private var heardText = ""
+    private var themLines: [String] = []
     private var heardAt = Date.distantPast
     private var beepAt: Date?
 
@@ -500,6 +508,7 @@ final class Session {
                     // Listen fresh: the next thing is another menu, hold music or a person.
                     ScreenerListener.shared.begin()
                     self.heardText = ""
+                    self.themLines = []
                     self.openGate()
                 case "hang_up":
                     self.phoneTree = true
@@ -512,6 +521,7 @@ final class Session {
                 self.menuKeys.append("0")
                 _ = await AircallPhone.shared.pressKeys("0")
                 ScreenerListener.shared.begin()
+                self.themLines = []
                 self.openGate()
             }
         }
@@ -526,9 +536,10 @@ final class Session {
     }
 
     private func gateHuman(_ why: String) {
+        guard onCall else { return }
         closeGate()
         Log.add("ai", "gate: human (\(why)) -> starting the AI")
-        AIAgent.shared.start(lead: lead, settings: settings, script: aiScript())
+        AIAgent.shared.start(lead: lead, settings: settings, script: aiScript(), greeting: heardText)
     }
 
     private func voicemailHeard(_ text: String) {

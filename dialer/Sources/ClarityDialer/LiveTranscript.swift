@@ -39,6 +39,9 @@ final class LiveTranscript {
         ticker = nil
     }
 
+    /// Each finished line from the other side (the call's "who answered" logic listens to this).
+    var onThem: ((String) -> Void)?
+
     /// One side's audio started.
     func begin(_ side: Side) {
         sides[side]?.stop()
@@ -47,6 +50,7 @@ final class LiveTranscript {
         let l = Listener(side: side) { [weak self] line in
             self?.lines.append(line)
             Log.add("transcript", "\(line.side.rawValue): \(line.text)")
+            if line.side == .them { self?.onThem?(line.text) }
         }
         sides[side] = l
         l.start()
