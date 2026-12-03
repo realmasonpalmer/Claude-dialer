@@ -39,33 +39,10 @@ final class AIAgent {
             do {
                 let liveVoice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "meridian"
                 if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead) {
-                    Log.add("openai", "GPT-Live didn't connect (\(why)): trying gpt-realtime")
-                } else { return }
-                let voice = Self.realtimeVoices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
-                var lastError = ""
-                for model in [Self.model] {
-                    let t0 = Date()
-                    Log.add("openai", "asking OpenAI for a short-lived key (\(model))")
-                    let secret: String
-                    do { secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice, model: model) } catch {
-                        lastError = error.localizedDescription
-                        if lastError.contains("model") { Log.add("openai", "\(model) turned down: trying the next one"); continue }
-                        throw error
-                    }
-                    Log.add("openai", "got the short-lived key in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s (\(secret.prefix(6))…)")
-                    guard let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") else {
-                        status = "Agent on the call (\(model))"
-                        Log.add("ai", "agent started for \(lead?.name ?? "?") on \(model)")
-                        return
-                    }
-                    lastError = err
-                    if err.contains("invalid_model") || err.contains("not supported in realtime") {
-                        Log.add("openai", "\(model) not allowed for live calls: trying the next one")
-                        continue
-                    }
-                    break
+                    Log.add("openai", "GPT-Live didn't connect (\(why)): hanging up. No backup model.")
+                    fail(why)
+                    _ = await AircallPhone.shared.hangUp()
                 }
-                fail(lastError)
             } catch { fail(error.localizedDescription) }
         }
     }
@@ -81,7 +58,7 @@ final class AIAgent {
 
     private func fail(_ why: String) {
         active = false
-        status = "Agent couldn't start. You're on."
+        status = "GPT-Live didn't connect. Call hung up."
         Log.add("ai", "failed: \(why)")
         Task { await AircallPhone.shared.stopAgent() }
     }
