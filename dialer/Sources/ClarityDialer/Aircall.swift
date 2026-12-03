@@ -576,14 +576,14 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                   // Equal-power curves: the two copies overlap without a volume dip.
                   var up = new Float32Array(64), down = new Float32Array(64);
                   for (var k = 0; k < 64; k++) { up[k] = Math.sin(k / 63 * Math.PI / 2); down[k] = Math.cos(k / 63 * Math.PI / 2); }
-                  var len = Math.max(fade * 3, dur - 2);
+                  var len = Math.max(fade * 3, dur * 0.6); // shorter than the clip so the start point can move
                   function play(at) {
                     if (state.stop) return;
                     // Each pass starts somewhere new in the clip, so the loop point keeps moving.
                     var offset = Math.random() * Math.max(0, dur - len);
-                    var src = ctx2.createBufferSource(); src.buffer = buf; src.loop = true;
+                    var src = ctx2.createBufferSource(); src.buffer = buf;
                     var g = ctx2.createGain();
-                    g.gain.setValueAtTime(0, at);
+                    g.gain.value = 0;
                     g.gain.setValueCurveAtTime(up, at, fade);
                     g.gain.setValueCurveAtTime(down, at + len - fade, fade);
                     src.connect(g); g.connect(lp); src.start(at, offset); src.stop(at + len);
