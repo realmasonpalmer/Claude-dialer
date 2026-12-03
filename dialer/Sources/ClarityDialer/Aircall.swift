@@ -516,8 +516,8 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
             ambience: null, amb: null,
             mixAmbience: function (aiTrack) {
               var self = this;
-              var amount = self.micAmount || 0;
-              if (!self.ambience && amount <= 0) { dbg('ambience', 'off; mic movement off'); return aiTrack; }
+              var amount = self.micAmount || 0, tone = self.toneAmount || 0, room = self.roomAmount || 0;
+              if (!self.ambience && amount <= 0 && tone <= 0 && room <= 0) { dbg('ambience', 'all voice tuning off'); return aiTrack; }
               try {
                 var ctx2 = new (window.AudioContext || window.webkitAudioContext)();
                 if (ctx2.state === 'suspended') ctx2.resume();
@@ -525,31 +525,45 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 var state = { ctx: ctx2, stop: false, timers: [] };
                 self.amb = state;
                 var voice = ctx2.createMediaStreamSource(new MediaStream([aiTrack]));
-                if (amount > 0) {
-                  // Mic movement: a slow, smoothed random drift (±1.5 dB at 100%) plus an occasional
-                  // 3-4 dB dip, like leaning back from the mic. Quieter moments also lose a little
-                  // treble. Gain and filter changes only, so no added delay and no compression.
-                  var g = ctx2.createGain();
-                  var shelf = ctx2.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 3500; shelf.gain.value = 0;
-                  voice.connect(g); g.connect(shelf); shelf.connect(dest);
+                // Chain: voice -> mic gain -> treble shelf -> tone EQ -> call, plus a quiet room echo
+                // branch. Gains and filters only, so the voice itself gets no added delay.
+                var g = ctx2.createGain();
+                var shelf = ctx2.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 3500; shelf.gain.value = 0;
+                var body = ctx2.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 900; body.Q.value = 0.7; body.gain.value = 0;
+                var air = ctx2.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 6000; air.gain.value = 0;
+                voice.connect(g); g.connect(shelf); shelf.connect(body); body.connect(air); air.connect(dest);
+                if (room > 0) {
+                  // Small room: 0.35 s of decaying noise as the echo, mixed well under the voice.
+                  var len = Math.floor(ctx2.sampleRate * 0.35), ir = ctx2.createBuffer(2, len, ctx2.sampleRate);
+                  for (var ch = 0; ch < 2; ch++) { var d = ir.getChannelData(ch); for (var i2 = 0; i2 < len; i2++) d[i2] = (Math.random() * 2 - 1) * Math.pow(1 - i2 / len, 3); }
+                  var conv = ctx2.createConvolver(); conv.buffer = ir;
+                  var wet = ctx2.createGain(); wet.gain.value = room;
+                  air.connect(conv); conv.connect(wet); wet.connect(dest);
+                  dbg('ambience', 'room acoustics on: echo level ' + room.toFixed(2));
+                }
+                if (amount > 0 || tone > 0) {
+                  // Mic movement: slow random drift plus an occasional dip (like leaning back), with a
+                  // little less treble when quieter. Tone: a separate slow wander in body and air.
                   var drift = 0, target = 0, dip = 0, dipUntil = 0, nextDip = ctx2.currentTime + 6 + Math.random() * 14;
+                  var tb = 0, tbT = 0, ta = 0, taT = 0;
                   var tick = function () {
                     if (state.stop) return;
                     var now = ctx2.currentTime;
-                    if (Math.random() < 0.12) target = (Math.random() * 2 - 1) * 1.5 * amount; // new wander point now and then
-                    drift += (target - drift) * 0.08;                                            // ease toward it
-                    if (now >= nextDip && dip === 0) { dip = -(3 + Math.random()) * amount; dipUntil = now + 1 + Math.random() * 2.5; }
+                    if (Math.random() < 0.12) target = (Math.random() * 2 - 1) * 1.5 * amount;
+                    drift += (target - drift) * 0.08;
+                    if (amount > 0 && now >= nextDip && dip === 0) { dip = -(3 + Math.random()) * amount; dipUntil = now + 1 + Math.random() * 2.5; }
                     if (dip !== 0 && now >= dipUntil) { dip = 0; nextDip = now + 8 + Math.random() * 22; }
-                    var db = drift + dip;
-                    var tc = dip !== 0 ? 0.5 : 0.8;
+                    var db = drift + dip, tc = dip !== 0 ? 0.5 : 0.8;
                     g.gain.setTargetAtTime(Math.pow(10, db / 20), now, tc);
                     shelf.gain.setTargetAtTime(Math.min(0, db) * 0.9, now, tc);
+                    if (Math.random() < 0.08) tbT = (Math.random() * 2 - 1) * tone;
+                    if (Math.random() < 0.08) taT = (Math.random() * 2 - 1) * tone;
+                    tb += (tbT - tb) * 0.05; ta += (taT - ta) * 0.05;
+                    body.gain.setTargetAtTime(tb, now, 1.2); air.gain.setTargetAtTime(ta, now, 1.2);
                     state.timers.push(setTimeout(tick, 150 + Math.random() * 200));
                   };
                   tick();
-                  dbg('ambience', 'mic movement on: ±' + (1.5 * amount).toFixed(1) + ' dB drift, dips ' + (3 * amount).toFixed(1) + '-' + (4 * amount).toFixed(1) + ' dB');
-                } else {
-                  voice.connect(dest);
+                  dbg('ambience', 'mic movement ±' + (1.5 * amount).toFixed(1) + ' dB (dips ' + (3 * amount).toFixed(1) + '-' + (4 * amount).toFixed(1) + '), tone wander ±' + tone.toFixed(1) + ' dB');
                 }
                 // Proof of what goes out: the level of the mixed audio (voice + office sound) every second.
                 try {
@@ -851,11 +865,11 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
 
     /// GPT-Live step 1: the phone builds a connection offer. Returns the SDP, or "ERR ...".
     /// `ambience`: background volume (0 = off).
-    func liveOffer(ambience: Double, micMovement: Double) async -> String {
+    func liveOffer(ambience: Double, micMovement: Double, tone: Double, room: Double) async -> String {
         let b64 = ambience > 0 ? ambienceB64 : ""
         if ambience > 0 && b64.isEmpty { Log.add("ambience", "office-ambience.mp3 not found in the app") }
-        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; window.__clarityAI.micAmount = m; return await window.__clarityAI.prepare();"
-        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience, "m": micMovement], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
+        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; window.__clarityAI.micAmount = m; window.__clarityAI.toneAmount = t; window.__clarityAI.roomAmount = r; return await window.__clarityAI.prepare();"
+        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience, "m": micMovement, "t": tone, "r": room], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
         catch { return "ERR \(error.localizedDescription)" }
     }
 

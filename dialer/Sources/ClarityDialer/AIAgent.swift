@@ -43,7 +43,7 @@ final class AIAgent {
                 let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: slots)
                 Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.liveModel)")
                 let liveVoice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "meridian"
-                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, ambience: settings.officeAmbience ? Self.ambienceGain : 0, micMovement: settings.micMovement) {
+                if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, ambience: settings.officeAmbience ? settings.ambiencePct / 50 : 0, micMovement: settings.micMovement, tone: settings.tonePct / 20, room: settings.roomPct / 100) {
                     Log.add("openai", "GPT-Live didn't connect (\(why)): hanging up. No backup model.")
                     fail(why)
                     _ = await AircallPhone.shared.hangUp()
@@ -157,8 +157,8 @@ final class AIAgent {
 
     /// GPT-Live over WebRTC: the phone makes the offer, the app sends it to /v1/live/sessions with
     /// the key (the key never goes into the web page), and hands back the answer. nil = connected.
-    private func startLive(key: String, prompt: String, voice: String, lead: Lead?, ambience: Double, micMovement: Double) async -> String? {
-        let offer = await AircallPhone.shared.liveOffer(ambience: ambience, micMovement: micMovement)
+    private func startLive(key: String, prompt: String, voice: String, lead: Lead?, ambience: Double, micMovement: Double, tone: Double, room: Double) async -> String? {
+        let offer = await AircallPhone.shared.liveOffer(ambience: ambience, micMovement: micMovement, tone: tone, room: room)
         if offer.hasPrefix("ERR") { return offer }
         let tool: [String: Any] = [
             "type": "function", "name": "book_meeting",

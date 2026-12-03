@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Outbound Settings, at the bottom of the dialer: numbers, calling options, follow-up.
@@ -9,6 +10,7 @@ struct OutboundPanel: View {
     @AppStorage("linkedInBotOn") private var linkedInOn = true
     @State private var numbers: [Aircall.Number] = []
     @State private var editingAI = false
+    @State private var tuning = false
 
     var body: some View {
         @Bindable var store = store
@@ -92,14 +94,9 @@ struct OutboundPanel: View {
             check("Call Twice", $store.settings.callTwice, "If they don't pick up, call once more right away.")
             check("Mobile Only", $store.settings.mobileOnly, "Skip anyone with no Mobile in Salesforce.")
             check("Use AI Agent for Calling", $store.settings.useAIAgent, "When someone picks up, OpenAI's voice agent runs your script on the call. You hear both sides; Take over puts you back on.")
-            check("Office background sound", $store.settings.officeAmbience, "Quiet, muffled office chatter under the AI voice. Only the other person hears it.")
-            HStack(spacing: 6) {
-                Text("Mic movement").font(.callout)
-                Slider(value: $store.settings.micMovement, in: 0...2, step: 0.25).frame(maxWidth: 140)
-                Text(store.settings.micMovement == 0 ? "Off" : "±\(String(format: "%.1f", 1.5 * store.settings.micMovement)) dB")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-            }
-            .help("Natural mic-distance changes on the AI voice: slow drift plus an occasional small dip, with a touch less treble when quieter. 0 = off.")
+            Button { tuning = true } label: { Label("Voice naturalness tuning", systemImage: "slider.horizontal.3") }
+                .buttonStyle(.bordered).controlSize(.small)
+                .sheet(isPresented: $tuning) { VoiceTuning(done: { tuning = false }).environment(store) }
             Picker("AI voice", selection: Binding(
                 get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "meridian" },
                 set: { store.settings.agentVoice = $0 })) {
@@ -192,5 +189,49 @@ struct AIInstructions: View {
         }
         .padding(18)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+
+/// Sliders for how natural the AI voice sounds on the call. App-level audio processing, not
+/// OpenAI settings. Takes effect on the next AI call.
+struct VoiceTuning: View {
+    var done: () -> Void
+    @Environment(Store.self) private var store
+    @State private var copied = false
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Voice naturalness tuning").font(.title3.weight(.semibold))
+            Text("Only the person on the call hears these. 0% turns one off.").font(.caption).foregroundStyle(.secondary)
+            row("Microphone gain variation", Binding(get: { store.settings.micMovement * 25 }, set: { store.settings.micMovement = $0 / 25 }))
+            row("Dynamic tone variation", $store.settings.tonePct)
+            row("Room acoustics", $store.settings.roomPct)
+            row("Background ambience", Binding(get: { store.settings.officeAmbience ? store.settings.ambiencePct : 0 },
+                                               set: { store.settings.ambiencePct = $0; store.settings.officeAmbience = $0 > 0 }))
+            HStack {
+                Button("Reset to suggested") {
+                    store.settings.micMovement = 1; store.settings.tonePct = 20; store.settings.roomPct = 5
+                    store.settings.ambiencePct = 5; store.settings.officeAmbience = true
+                }
+                Button(copied ? "Copied" : "Copy configuration") {
+                    let s = store.settings
+                    let text = "Mic gain variation \(Int(s.micMovement * 25))%, tone variation \(Int(s.tonePct))%, room \(Int(s.roomPct))%, ambience \(Int(s.officeAmbience ? s.ambiencePct : 0))%"
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); copied = true
+                }
+                Spacer()
+                Button("Done") { done() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20).frame(width: 460)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func row(_ title: String, _ value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(title); Spacer(); Text("\(Int(value.wrappedValue.rounded()))%").monospacedDigit().foregroundStyle(.secondary) }
+            Slider(value: value, in: 0...100, step: 1)
+        }
     }
 }

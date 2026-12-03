@@ -136,7 +136,10 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     var agentPrompt = OutboundSettings.defaultAgentPrompt
     var agentVoice = "meridian"
     var officeAmbience = true      // quiet office chatter under the AI voice
-    var micMovement = 1.0          // AI voice mic-distance drift: 0 = off, 1 = ±1.5 dB with 3-4 dB dips
+    var micMovement = 1.0          // AI voice mic-distance drift: 0 = off, 1 = ±1.5 dB with 3-4 dB dips (25%)
+    var tonePct = 20.0             // slow tone wander: 20% = ±1 dB
+    var roomPct = 5.0              // small-room echo level
+    var ambiencePct = 5.0          // office sound: 5% = -20 dB on the clip, 0 = off
 
     static let defaultAgentPrompt = """
     You are calling {{FirstName}} at {{Company}} on behalf of {{Rep}} at Clarity Consulting. \
@@ -170,6 +173,9 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         agentVoice = v(.agentVoice, d.agentVoice)
         officeAmbience = v(.officeAmbience, d.officeAmbience)
         micMovement = v(.micMovement, d.micMovement)
+        tonePct = v(.tonePct, d.tonePct)
+        roomPct = v(.roomPct, d.roomPct)
+        ambiencePct = v(.ambiencePct, d.ambiencePct)
     }
 }
 
