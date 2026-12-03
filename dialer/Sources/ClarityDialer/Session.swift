@@ -218,6 +218,8 @@ final class Session {
             guard let self else { return }
             do {
                 await self.researchIfNeeded(lead)
+                // AI calls: your mic stays off on the call unless you take over.
+                if self.settings.useAIAgent { await AircallPhone.shared.muteRep(true) }
                 guard !Task.isCancelled else { return }
                 Log.add("call", "dialing \(lead.name) \(number)\(isRedial ? " (call twice: 2nd dial)" : "")")
                 // Right after a call, Aircall can still have the line busy for a few seconds (wrap-up):
@@ -322,6 +324,7 @@ final class Session {
         closeGate()
         ScreenerListener.shared.end()
         AIAgent.shared.stop()
+        if settings.useAIAgent { Task { await AircallPhone.shared.muteRep(false) } }
         if isLive { LiveTranscript.shared.stop() }
         Log.add("call", "call ended: answered=\(answered) heard=\"\(heardText.suffix(80))\" voicemail=\(vmAt != nil) dropped=\(voicemailDropped) screener=\(screened) phoneMenu=\(phoneTree) badNumber=\(badNumber) youSpoke=\(repSpoke)")
         if badNumber { return log(.badNumber) }
@@ -468,6 +471,7 @@ final class Session {
     }
 
     private func voicemailHeard(_ text: String) {
+        if settings.useAIAgent, !AIAgent.shared.active { Task { await AircallPhone.shared.muteRep(false) } } // voicemail: the AI won't talk, you can
         guard let lead else { return }
         vmAt = Date()
         attempt?.voicemailHeard = true

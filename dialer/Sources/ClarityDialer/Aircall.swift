@@ -415,14 +415,14 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               dbg('rtc', name + ' addTrack ' + trackInfo(track));
               try { if (track && track.kind === 'audio') watchRep(new MediaStream([track])); } catch (e) {}
               var sender = add.apply(pc, arguments);
-              try { if (track && track.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = sender; window.__clarityCall.mic = track; dbg('route', 'call audio sender saved from addTrack'); } } catch (e) {}
+              try { if (track && track.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = sender; window.__clarityCall.mic = track; if (window.__clarityRepMuted) track.enabled = false; dbg('route', 'call audio sender saved from addTrack'); } } catch (e) {}
               return sender;
             };
             var addT = pc.addTransceiver;
             if (addT) pc.addTransceiver = function (t, init) {
               dbg('rtc', name + ' addTransceiver ' + (typeof t === 'string' ? t : trackInfo(t)) + ' dir=' + (init && init.direction));
               var tr = addT.apply(pc, arguments);
-              try { if (t && t.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = tr.sender; window.__clarityCall.mic = t; dbg('route', 'call audio sender saved from addTransceiver'); } } catch (e) {}
+              try { if (t && t.kind === 'audio') { window.__clarityCall = window.__clarityCall || {}; window.__clarityCall.sender = tr.sender; window.__clarityCall.mic = t; if (window.__clarityRepMuted) t.enabled = false; dbg('route', 'call audio sender saved from addTransceiver'); } } catch (e) {}
               return tr;
             };
             if (pc.addStream) { var addS = pc.addStream; pc.addStream = function (st) { dbg('rtc', name + ' addStream (old API) tracks=' + st.getTracks().length); return addS.apply(pc, arguments); }; }
@@ -900,6 +900,14 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     }
 
     /// The rep takes over: mic back on the call, agent off.
+    /// AI calls: the rep's mic is off on the call until they take over (the AI voice is a separate
+    /// track, so it still goes out). Applies to the call now and to the next call's mic.
+    func muteRep(_ on: Bool) async {
+        let js = "window.__clarityRepMuted = " + (on ? "true" : "false") + "; var c = window.__clarityCall || {}; if (c.mic) c.mic.enabled = " + (on ? "false" : "true") + "; return c.mic ? 'mic ' + (c.mic.enabled ? 'on' : 'off') : 'no call yet';"
+        let r = try? await webView.callAsyncJavaScript(js, arguments: [:], in: callFrame, contentWorld: .page)
+        Log.add("route", "your mic \(on ? "muted for the AI" : "back on") (\(r.map { "\($0 ?? "")" } ?? "?"))")
+    }
+
     func stopAgent() async {
         _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.stop() : 'none';", arguments: [:], in: callFrame, contentWorld: .page)
     }

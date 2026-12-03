@@ -54,7 +54,7 @@ final class AIAgent {
         guard active else { return }
         active = false
         status = ""
-        Task { await AircallPhone.shared.stopAgent() }
+        Task { await AircallPhone.shared.muteRep(false); await AircallPhone.shared.stopAgent() }
         Log.add("ai", "agent stopped")
         AICallLog.shared.endSoon()
     }
