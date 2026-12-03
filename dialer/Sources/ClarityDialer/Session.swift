@@ -207,7 +207,7 @@ final class Session {
         screened = false
         phoneTree = false
         menuTask?.cancel(); menuTask = nil; menuKeys = []; menuStarted = nil
-        stallTask?.cancel(); stallTask = nil
+        stallTask?.cancel(); stallTask = nil; aiVoicemailPending = false
         badNumber = false
         vmAt = nil
         closeGate()
@@ -572,6 +572,8 @@ final class Session {
     // MARK: Stuck AI (on the call, never speaking)
 
     private var stallTask: Task<Void, Never>?
+    /// Voicemail greeting heard on an AI call: the AI leaves the voicemail at the beep.
+    private var aiVoicemailPending = false
 
     /// The AI is on the call but has said nothing: it is listening to something that isn't a person
     /// (a phone menu the words didn't catch, a recording, ringing). After 15 s of words with no AI
@@ -607,13 +609,21 @@ final class Session {
     /// The AI speaks the voicemail from its script, says goodbye (the AI hangs up 3 s after a
     /// goodbye), and the app hangs up anyway after 45 s.
     private func aiLeavesVoicemail() {
+        aiVoicemailPending = false
         Task { [weak self] in
+            guard let self else { return }
+            // Get the AI on the call first: start it if it isn't running, release it if on standby.
+            if !AIAgent.shared.active {
+                AIAgent.shared.start(lead: self.lead, settings: self.settings, script: self.aiScript(), standby: true)
+                for _ in 0..<20 where !AIAgent.shared.active { try? await Task.sleep(for: .milliseconds(250)) }
+                try? await Task.sleep(for: .seconds(1.5)) // session connecting
+            }
+            if AIAgent.shared.standby { AIAgent.shared.release(speak: false); try? await Task.sleep(for: .milliseconds(300)) }
             let ok = await AircallPhone.shared.instructAgent("""
                 You reached their voicemail and the beep just played. Leave your voicemail now, \
                 using the voicemail script in your instructions, in one short natural message. \
                 End with a clear goodbye. Don't wait for a reply.
                 """)
-            guard let self else { return }
             if !ok {
                 Log.add("call", "couldn't reach the AI for the voicemail -> hanging up")
                 AIAgent.shared.stop()
@@ -628,19 +638,38 @@ final class Session {
     }
 
     private func voicemailHeard(_ text: String) {
-        if settings.useAIAgent, !AIAgent.shared.active { Task { await AircallPhone.shared.muteRep(false) } } // voicemail: the AI won't talk, you can
         guard let lead else { return }
         vmAt = Date()
         attempt?.voicemailHeard = true
-        if gateOpen { closeGate("voicemail, the AI stays off") }
+        // AI calling keeps a standby AI connected: it leaves the voicemail.
+        if gateOpen { if settings.useAIAgent { closeGate() } else { closeGate("voicemail, the AI stays off") } }
         let dialsToday = history.dates(lead.id).filter { Calendar.current.isDateInToday($0) }.count
         let action = Rules.onBeep(dialsToday: dialsToday, step: currentStep, settings)
-        // No recording to drop, but the AI is on the call and the beep just played: the AI leaves
-        // the script's voicemail itself instead of hanging up in silence.
-        if case .hangUp = action, text == "(voicemail beep)", AIAgent.shared.talking {
+        // AI agent calling: the AI leaves the voicemail (instead of a recording or hanging up),
+        // then hangs up once it has said goodbye. Call twice still hangs up to redial.
+        var redial = false
+        if case .hangUpAndRedial = action { redial = true }
+        if settings.useAIAgent, !redial {
             stallTask?.cancel(); stallTask = nil
-            Log.add("call", "voicemail beep, no recording to drop -> the AI leaves the voicemail")
-            return aiLeavesVoicemail()
+            if text == "(voicemail beep)" {
+                Log.add("call", "voicemail beep -> the AI leaves the voicemail")
+                return aiLeavesVoicemail()
+            }
+            // The greeting is still playing: stay quiet and wait for the beep.
+            aiVoicemailPending = true
+            Log.add("call", "voicemail greeting: \"\(text.suffix(80))\" -> the AI waits for the beep, then leaves the voicemail")
+            if AIAgent.shared.talking {
+                Task { _ = await AircallPhone.shared.instructAgent("This is a voicemail greeting, not a person. Say nothing until told the beep played.") }
+            }
+            // No beep heard (some mailboxes have none): leave it once the greeting has been quiet a while.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                guard let self, self.onCall, self.aiVoicemailPending else { return }
+                self.aiVoicemailPending = false
+                Log.add("call", "no beep heard in 20 s -> the AI leaves the voicemail")
+                self.aiLeavesVoicemail()
+            }
+            return
         }
         if AIAgent.shared.active { Log.add("ai", "gate: voicemail heard after the AI started -> stopping the AI"); AIAgent.shared.stop() }
         Log.add("call", "voicemail: \"\(text.suffix(80))\" (dial \(dialsToday) today, callTwice=\(settings.callTwice), drop=\(settings.voicemailDrop)) -> \(action)")
@@ -688,6 +717,10 @@ final class Session {
         let now = Date()
         if onCall { beepAt = now }
         // Transferred to voicemail mid AI call: a beep is the recording, not the person.
+        if onCall, aiVoicemailPending, !repSpoke, (0.15...1.5).contains(seconds) {
+            Log.add("call", "voicemail beep -> the AI leaves the voicemail")
+            aiLeavesVoicemail()
+        }
         if onCall, AIAgent.shared.talking, !repSpoke, (0.15...1.5).contains(seconds), vmAt == nil {
             Log.add("call", "voicemail beep during the AI call")
             voicemailHeard("(voicemail beep)")
