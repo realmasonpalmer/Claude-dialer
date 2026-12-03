@@ -38,7 +38,7 @@ final class AIAgent {
                 let slots = Array(OliverCalendar.shared.slots.prefix(12).map(\.start))
                 let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: slots)
                 AICallLog.shared.setPrompt(prompt)
-                Log.add("ai", "instructions \"\(settings.currentAgentPrompt?.name ?? "Default")\": \(prompt.count) characters, \(slots.count) open times, voice=\(settings.currentVoice), name=\(callerName(settings) ?? "none given"), model=\(Self.liveModel)")
+                Log.add("ai", "instructions \"\(settings.currentAgentPrompt?.name ?? "Default")\": \(prompt.count) characters, \(slots.count) open times, voice=\(settings.currentVoice), name=\(Self.callerName(settings) ?? "none given"), model=\(Self.liveModel)")
                 guard self.active else { Log.add("ai", "call ended before the AI connected: not starting"); return }
                 let liveVoice = Self.voices.contains(settings.currentVoice) ? settings.currentVoice : "meridian"
                 if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, greeting: greeting, ambience: settings.officeAmbience ? settings.ambiencePct / 50 : 0, micMovement: settings.micMovement, tone: settings.tonePct / 20, room: settings.roomPct / 100) {
