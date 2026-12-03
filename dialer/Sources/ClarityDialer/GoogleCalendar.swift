@@ -130,6 +130,14 @@ enum GoogleCalendar {
     /// nil = booked (Google emails the invite). Otherwise why not.
     /// onOliver: put it straight on his calendar (needs edit access). Otherwise it goes on the
     /// signed-in rep's own calendar with Oliver and the prospect invited.
+    /// Always invites the prospect and mason@. Oliver too, unless the event is already on his calendar.
+    static func attendees(email: String, onOliver: Bool) -> [[String: String]] {
+        var seen = Set<String>(), out: [[String: String]] = []
+        let list = [email] + (onOliver ? [] : [calendarID]) + ["mason@clarityconsulting.io"]
+        for e in list where !e.isEmpty && seen.insert(e.lowercased()).inserted { out.append(["email": e]) }
+        return out
+    }
+
     static func book(start: Date, minutes: Int, title: String, notes: String, email: String, onOliver: Bool) async -> String? {
         do {
             let token = try await accessToken()
@@ -139,7 +147,7 @@ enum GoogleCalendar {
                 "description": notes,
                 "start": ["dateTime": iso.string(from: start)],
                 "end": ["dateTime": iso.string(from: start.addingTimeInterval(Double(minutes * 60)))],
-                "attendees": onOliver ? [["email": email]] : [["email": email], ["email": calendarID]],
+                "attendees": attendees(email: email, onOliver: onOliver),
                 "conferenceData": ["createRequest": ["requestId": UUID().uuidString, "conferenceSolutionKey": ["type": "hangoutsMeet"]]],
             ]
             let target = onOliver ? calendarID : "primary"

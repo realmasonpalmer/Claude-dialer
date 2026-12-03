@@ -89,7 +89,7 @@ final class AIAgent {
         if GoogleCalendar.isConnected {
             let company = lead?.company.isEmpty == false ? lead!.company : (lead?.name ?? "Prospect")
             let title = (UserDefaults.standard.object(forKey: "testBookings") as? Bool ?? true ? "TEST " : "") + "\(company) + Clarity"
-            let notes = "Booked on a call by the AI agent for \(lead?.name ?? "the prospect").\nPhone: \(lead?.phone ?? lead?.mobile ?? "")\nEmail: \(email)"
+            let notes = "Phone: \(lead?.phone ?? lead?.mobile ?? "")\nEmail: \(email)"
             why = await GoogleCalendar.book(start: start, minutes: OliverCalendar.minutes, title: title, notes: notes, email: email, onOliver: GoogleCalendar.canBook)
         } else {
             why = await CalendlyBooker.shared.book(start: start, name: lead?.name ?? "", email: email)
