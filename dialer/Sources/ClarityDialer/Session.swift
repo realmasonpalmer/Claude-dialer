@@ -459,7 +459,7 @@ final class Session {
     /// The script for the AI: {{Rep}} is the caller the script names (like Kevin), not you.
     private func aiScript() -> String {
         guard let sc = store.script else { return "" }
-        let rep = AIAgent.aiRep(settings: settings, scriptBody: sc.body)
+        let rep = AIAgent.aiRep(settings: settings)
         Log.add("ai", "caller name for {{Rep}}: \(rep)")
         return sc.render(for: lead, rep: rep)
     }

@@ -151,6 +151,14 @@ struct OutboundSettings: Codable, Equatable, Sendable {
             agentPrompts[i].body = newValue
         }
     }
+    /// The picked set's voice (or the default voice if the set has none).
+    var currentVoice: String {
+        get { currentAgentPrompt.flatMap { $0.voice.isEmpty ? nil : $0.voice } ?? agentVoice }
+        set {
+            guard let i = agentPrompts.firstIndex(where: { $0.id == currentAgentPrompt?.id }) else { agentVoice = newValue; return }
+            agentPrompts[i].voice = newValue
+        }
+    }
     var currentAgentPrompt: AgentPrompt? { agentPrompts.first { $0.id == selectedAgentPromptID } ?? agentPrompts.first }
     var agentVoice = "meridian"
     var aiFollowUp = true          // after each AI call: notes to Salesforce, callback time, email
@@ -230,13 +238,17 @@ struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
     var body: String
     /// Before dialing someone with no first name, read their firm's website for the right person.
     var researchFirst = false
+    /// The AI's name on calls. Empty: taken from these instructions ("your name is Kevin", "this is Kevin").
+    var agentName = ""
+    /// The AI's voice for this set. Empty: the app's default voice.
+    var voice = ""
     /// Added on the 2nd+ call to the same firm (after the call history).
     var callbackInstructions = AgentPrompt.defaultCallback
     static let defaultCallback = """
     How to open a callback:
-    - Front desk: "Hey, it's Kevin again with Clarity Consulting. Is {{FirstName}} in?" If you know the receptionist's name, use it: "Hi Jen, it's Kevin again."
+    - Front desk: "Hey, it's {{Rep}} again. Is {{FirstName}} in?" If you know the receptionist's name, use it: "Hi Jen, it's {{Rep}} again."
     - If they ask, remind them briefly: "I called the other day, I sent {{FirstName}} a quick note about a lunch and learn."
-    - The person: "Hey {{FirstName}}, it's Kevin with Clarity. I spoke with your front desk the other day and sent you a short email. Did it come through?" Then go to the reason for the call.
+    - The person: "Hey {{FirstName}}, it's {{Rep}}. I spoke with your front desk the other day and sent you a short email. Did it come through?" Then go to the reason for the call.
     - Don't repeat the whole pitch if they remember. Get to booking faster.
     """
     init(name: String, body: String) { self.name = name; self.body = body }
@@ -246,6 +258,8 @@ struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
         name = (try? c.decode(String.self, forKey: .name)) ?? "Instructions"
         body = (try? c.decode(String.self, forKey: .body)) ?? ""
         researchFirst = (try? c.decodeIfPresent(Bool.self, forKey: .researchFirst)) ?? false
+        agentName = (try? c.decodeIfPresent(String.self, forKey: .agentName)) ?? ""
+        voice = (try? c.decodeIfPresent(String.self, forKey: .voice)) ?? ""
         callbackInstructions = (try? c.decodeIfPresent(String.self, forKey: .callbackInstructions)) ?? AgentPrompt.defaultCallback
     }
 }

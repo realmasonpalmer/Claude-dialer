@@ -129,8 +129,8 @@ private struct ConnectionsTab: View {
                 AIPromptSets()
                 TextEditor(text: $store.settings.agentPrompt).font(.body).frame(minHeight: 120)
                 Picker("Voice", selection: Binding(
-                    get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "meridian" },
-                    set: { store.settings.agentVoice = $0 })) {
+                    get: { AIAgent.voices.contains(store.settings.currentVoice) ? store.settings.currentVoice : "meridian" },
+                set: { store.settings.currentVoice = $0 })) {
                     ForEach(AIAgent.voices, id: \.self) { Text($0.capitalized).tag($0) }
                 }
             } header: { Text("AI agent (OpenAI)") } footer: {

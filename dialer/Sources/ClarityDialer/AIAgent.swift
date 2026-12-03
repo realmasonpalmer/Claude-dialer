@@ -38,8 +38,8 @@ final class AIAgent {
                 let slots = Array(OliverCalendar.shared.slots.prefix(12).map(\.start))
                 let prompt = Self.instructions(settings: settings, lead: lead, script: script, slots: slots)
                 AICallLog.shared.setPrompt(prompt)
-                Log.add("ai", "instructions \"\(settings.currentAgentPrompt?.name ?? "Default")\": \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.liveModel)")
-                let liveVoice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "meridian"
+                Log.add("ai", "instructions \"\(settings.currentAgentPrompt?.name ?? "Default")\": \(prompt.count) characters, \(slots.count) open times, voice=\(settings.currentVoice), name=\(callerName(settings) ?? "none given"), model=\(Self.liveModel)")
+                let liveVoice = Self.voices.contains(settings.currentVoice) ? settings.currentVoice : "meridian"
                 if let why = await startLive(key: key, prompt: prompt, voice: liveVoice, lead: lead, ambience: settings.officeAmbience ? settings.ambiencePct / 50 : 0, micMovement: settings.micMovement, tone: settings.tonePct / 20, room: settings.roomPct / 100) {
                     Log.add("openai", "GPT-Live didn't connect (\(why)): hanging up. No backup model.")
                     fail(why)
@@ -126,25 +126,25 @@ final class AIAgent {
         """
     }
 
-    /// Who the AI says is calling. The script (or AI instructions) names them, like "this is Kevin".
-    /// That name fills {{Rep}} on AI calls. No name found: the rep's own name.
-    nonisolated static func callerName(script: String, prompt: String) -> String? {
-        let skip: Set<String> = ["Clarity", "Consulting", "Calling", "The", "A", "An", "AI", "Oliver", "Not", "Just", "Your", "Our"]
-        let pattern = #"\b(?:[Tt]his is|[Mm]y name is|[Mm]y name's|I'm|I am|[Yy]ou are|[Yy]ou're|[Ii]t's)\s+([A-Z][a-zA-Z]+)"#
+    /// The AI's name. Only from the picked AI instructions: the set's Name field, or else the name the
+    /// instructions give it ("your name is Kevin", "this is Kevin"). Never the rep's name or the script.
+    nonisolated static func callerName(_ settings: OutboundSettings) -> String? {
+        if let n = settings.currentAgentPrompt?.agentName.trimmingCharacters(in: .whitespaces), !n.isEmpty { return n }
+        let skip: Set<String> = ["Clarity", "Consulting", "Calling", "The", "A", "An", "AI", "Oliver", "Not", "Just", "Your", "Our", "Calling", "Here", "Going"]
+        let pattern = #"\b(?:[Yy]our name is|[Yy]our name's|[Tt]his is|[Mm]y name is|[Mm]y name's|I'm|I am|[Yy]ou are|[Yy]ou're|[Ii]t's)\s+['"‘“]?([A-Z][a-zA-Z]+)"#
         guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        for text in [script, prompt] {
-            let ns = text as NSString
-            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                let name = ns.substring(with: m.range(at: 1))
-                if !skip.contains(name) { return name }
-            }
+        let text = settings.agentPrompt
+        let ns = text as NSString
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let name = ns.substring(with: m.range(at: 1))
+            if !skip.contains(name) { return name }
         }
         return nil
     }
 
-    /// The name to use for {{Rep}} when the AI is the one calling.
-    nonisolated static func aiRep(settings: OutboundSettings, scriptBody: String) -> String {
-        callerName(script: scriptBody, prompt: settings.agentPrompt) ?? settings.repName
+    /// What {{Rep}} becomes on AI calls: the AI's own name.
+    nonisolated static func aiRep(settings: OutboundSettings) -> String {
+        callerName(settings) ?? "our team"
     }
 
     /// Everything we know about who we're calling, so the AI can ask for the exact person.
@@ -178,7 +178,7 @@ final class AIAgent {
     }
 
     nonisolated static func instructions(settings: OutboundSettings, lead: Lead?, script: String, slots: [Date]) -> String {
-        let rep = callerName(script: script, prompt: settings.agentPrompt) ?? settings.repName
+        let rep = aiRep(settings: settings)
         let body = Merge.fill(settings.agentPrompt.replacingOccurrences(of: "{{Script}}", with: script, options: .caseInsensitive),
                               lead: lead, rep: rep)
         let iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd'T'HH:mm"
@@ -195,7 +195,7 @@ final class AIAgent {
             "They are in \(z.label) time (from Salesforce). When you offer a time, say it in THEIR time first, then ours if it's different, like \"Thursday at 1 your time, that's 10 our time.\" Use the exact times listed. Never work out time zones yourself."
         } ?? "Their time zone isn't known. Before offering times, ask \"What time zone are you in?\" then work in their time and confirm it back."
         let noName = (lead?.firstName.trimmingCharacters(in: .whitespaces) ?? "").isEmpty
-        let callback = FollowUps.context(for: lead, callbackInstructions: settings.currentAgentPrompt?.callbackInstructions ?? AgentPrompt.defaultCallback)
+        let callback = FollowUps.context(for: lead, callbackInstructions: settings.currentAgentPrompt?.callbackInstructions ?? AgentPrompt.defaultCallback, rep: rep)
         return """
         \(callback.isEmpty ? "" : callback + "\n\n")\(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
 
@@ -212,7 +212,7 @@ final class AIAgent {
 
         Speak warmly, casually and expressively, like a friendly person on the phone. Use contractions, \
         natural pauses, varied pacing and subtle emotional inflection. Keep turns short and leave room for them.
-        You are an AI assistant calling for Clarity Consulting. If asked, say so honestly.
+        You are an AI assistant. If asked whether you are an AI, say so honestly. Your name and who you call for come only from the instructions above.
         If they ask not to be called again, apologize and say you'll take them off the list.
 
         Backchannel policy: Use moderate, varied listening sounds like "mm-hmm," "yeah," "oh" or a soft laugh \

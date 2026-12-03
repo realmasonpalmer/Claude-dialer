@@ -98,8 +98,8 @@ struct OutboundPanel: View {
                 .buttonStyle(.bordered).controlSize(.small)
                 .sheet(isPresented: $tuning) { VoiceTuning(done: { tuning = false }).environment(store) }
             Picker("AI voice", selection: Binding(
-                get: { AIAgent.voices.contains(store.settings.agentVoice) ? store.settings.agentVoice : "meridian" },
-                set: { store.settings.agentVoice = $0 })) {
+                get: { AIAgent.voices.contains(store.settings.currentVoice) ? store.settings.currentVoice : "meridian" },
+                set: { store.settings.currentVoice = $0 })) {
                 ForEach(AIAgent.voices, id: \.self) { Text($0.capitalized).tag($0) }
             }
             .controlSize(.small).frame(maxWidth: 200)
@@ -242,6 +242,23 @@ struct AIPromptSets: View {
                 store.settings.selectedAgentPromptID = store.settings.agentPrompts.first?.id
             }
             .disabled(store.settings.agentPrompts.count < 2)
+        }
+        HStack(spacing: 8) {
+            TextField("AI's name (blank = from the instructions)", text: Binding(
+                get: { store.settings.currentAgentPrompt?.agentName ?? "" },
+                set: { new in
+                    if let i = store.settings.agentPrompts.firstIndex(where: { $0.id == store.settings.currentAgentPrompt?.id }) {
+                        store.settings.agentPrompts[i].agentName = new
+                    }
+                }))
+                .frame(maxWidth: 260)
+            Picker("Voice", selection: Binding(
+                get: { AIAgent.voices.contains(store.settings.currentVoice) ? store.settings.currentVoice : "meridian" },
+                set: { store.settings.currentVoice = $0 })) {
+                ForEach(AIAgent.voices, id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            .frame(maxWidth: 200)
+            Text("Used on calls: \(AIAgent.callerName(store.settings) ?? "no name found")").font(.caption).foregroundStyle(.secondary)
         }
         Toggle("Research first: if there's no first name, Claude looks up who to ask for (firm website, state bar, LinkedIn) before dialing. Uses your Anthropic key, a few cents a firm. If nothing is found, the AI asks the front desk.", isOn: Binding(
             get: { store.settings.currentAgentPrompt?.researchFirst ?? false },

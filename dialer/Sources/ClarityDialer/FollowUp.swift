@@ -2,7 +2,7 @@ import Foundation
 
 //// After an AI call: Claude reads the transcript, adds notes to the call's Salesforce Task, fills in blank
 /// fields, sets when to call back (kept in the app), and drafts an email.
-/// The next AI call to that person gets the history, so it can open with "it's Kevin again".
+/// The next AI call to that person gets the history, so it can open with "it's [the AI's name] again".
 struct FollowUp: Codable, Equatable, Sendable {
     var leadID: String
     var callBackAt: Date?
@@ -58,7 +58,7 @@ enum FollowUps {
         guard Keychain.read(.anthropic) != nil, !transcript.isEmpty else { return }
         Task {
             do {
-                let w = try await wrapUp(lead: lead, transcript: transcript, booked: booked, rep: settings.repName)
+                let w = try await wrapUp(lead: lead, transcript: transcript, booked: booked, rep: settings.repName, agent: AIAgent.callerName(settings) ?? "the AI caller")
                 await apply(w, lead: lead, booked: booked != nil, settings: settings)
             } catch {
                 Log.add("followup", "\(lead.name): wrap-up failed: \(error.localizedDescription)")
@@ -144,7 +144,7 @@ enum FollowUps {
 
     // MARK: Claude
 
-    @MainActor private static func wrapUp(lead: Lead, transcript: String, booked: String?, rep: String) async throws -> Wrap {
+    @MainActor private static func wrapUp(lead: Lead, transcript: String, booked: String?, rep: String, agent: String) async throws -> Wrap {
         guard let key = Keychain.read(.anthropic) else { throw URLError(.userAuthenticationRequired) }
         let str: [String: Any] = ["type": "string"]
         let schema: [String: Any] = [
@@ -178,7 +178,7 @@ enum FollowUps {
         </transcript>
         """
         let system = """
-        You wrap up an AI sales call (the caller is "Kevin" from Clarity Consulting, calling for Oliver, the managing partner; \
+        You wrap up an AI sales call (the AI caller is "\(agent)", calling for Clarity Consulting; \
         the offer is a 20 minute lunch and learn for law firms on AI for intake and admin, and we buy lunch). \
         Speaker labels in the transcript can be wrong: work out who is who from what they say.
 
@@ -223,7 +223,7 @@ enum FollowUps {
     // MARK: For the next AI call
 
     /// What the AI should know when calling this person again.
-    static func context(for lead: Lead?, callbackInstructions: String) -> String {
+    static func context(for lead: Lead?, callbackInstructions: String, rep: String) -> String {
         guard let lead, let f = get(lead.id), !f.history.isEmpty else { return "" }
         var lines = ["This is NOT the first call. Call number \(f.history.count + 1) to this firm. What happened before:"]
         lines += f.history.suffix(4).map { "- \($0)" }
@@ -231,7 +231,7 @@ enum FollowUps {
         if f.emailed { lines.append("We emailed \(f.contactName.isEmpty ? "them" : f.contactName) after the last call.") }
         if !f.directLine.isEmpty { lines.append("Their direct line: \(f.directLine).") }
         lines.append("")
-        lines.append(Merge.fill(callbackInstructions, lead: lead, rep: ""))
+        lines.append(Merge.fill(callbackInstructions, lead: lead, rep: rep))
         return lines.joined(separator: "\n")
     }
 }
