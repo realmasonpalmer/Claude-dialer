@@ -26,6 +26,7 @@ struct ClarityDialerApp: App {
                 .environment(scriptSync)
                 .frame(minWidth: 980, minHeight: 640)
                 .brandWindow()
+                .background(FloatOnTop())
                 .task { await session.startSync() }
                 .task { await session.checkLinkedInReady() }
                 .task {
@@ -77,5 +78,27 @@ struct Card<Content: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: Look.radius))
             .overlay(RoundedRectangle(cornerRadius: Look.radius)
                 .stroke(script ? Brand.blue.opacity(0.45) : Brand.edge, lineWidth: script ? 1 : 0.5))
+    }
+}
+
+
+/// Keeps the dialer window above every other app's windows (Chrome included), so opening
+/// LinkedIn tabs for connection requests never pushes it out of the way.
+struct FloatOnTop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { Self.apply(v.window) }
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async { Self.apply(v.window) }
+    }
+
+    private static func apply(_ w: NSWindow?) {
+        guard let w, w.level != .floating else { return }
+        w.level = .floating
+        w.hidesOnDeactivate = false
+        w.collectionBehavior.insert(.fullScreenAuxiliary)
     }
 }
