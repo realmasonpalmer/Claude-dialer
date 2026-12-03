@@ -33,7 +33,7 @@ final class AIAgent {
         Task {
             do {
                 let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
-                await Self.probeLive(key: key, instructions: prompt, voice: voice)
+                await Self.probeLive(key: key, instructions: prompt, voice: settings.agentVoice)
                 var lastError = ""
                 for model in [Self.model, Self.backupModel] {
                     let t0 = Date()
