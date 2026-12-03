@@ -33,6 +33,7 @@ final class AIAgent {
         Task {
             do {
                 let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
+                await Self.probeLive(key: key, instructions: prompt, voice: voice)
                 var lastError = ""
                 for model in [Self.model, Self.backupModel] {
                     let t0 = Date()
@@ -126,6 +127,24 @@ final class AIAgent {
     }
 
     // MARK: OpenAI
+
+    /// Asks the Live API (gpt-live-1.1) for a session and logs exactly what comes back, so we
+    /// learn its format. Doesn't affect the call.
+    nonisolated static func probeLive(key: String, instructions: String, voice: String) async {
+        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/live/sessions")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 8
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "gpt-live-1.1", "instructions": "test", "voice": voice])
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            await Log.add("openai", "LIVE API probe /v1/live/sessions HTTP \(code): \(String(decoding: data.prefix(1500), as: UTF8.self))")
+        } catch {
+            await Log.add("openai", "LIVE API probe failed: \(error.localizedDescription)")
+        }
+    }
 
     nonisolated static func clientSecret(key: String, instructions: String, voice: String, model: String) async throws -> String {
         let tool: [String: Any] = [
