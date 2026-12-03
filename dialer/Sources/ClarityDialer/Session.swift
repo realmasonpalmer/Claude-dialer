@@ -238,19 +238,21 @@ final class Session {
     private func researchIfNeeded(_ lead: Lead) async {
         guard settings.useAIAgent, settings.currentAgentPrompt?.researchFirst == true,
               lead.firstName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        var found = WebsiteReader.saved(lead.id)
-        if found == nil {
-            message = "Looking up who to ask for at \(lead.company)..."
-            found = await WebsiteReader.research(lead)
-            if let f = found { WebsiteReader.save(f, for: lead.id) }
-            message = nil
-        }
+        if WebsiteReader.saved(lead.id) == nil { message = "Looking up who to ask for at \(lead.company)..." }
+        let found = await WebsiteReader.research(lead)
+        message = nil
         guard let f = found else {
             Log.add("research", "\(lead.company): no name found, the AI will ask the front desk")
             return
         }
         Log.add("research", "\(lead.company): ask for \(f.fullName) (\(f.title)) from \(f.source)")
         if let i = queue.firstIndex(where: { $0.id == lead.id }) { queue[i].firstName = f.firstName }
+    }
+
+    /// Look up the next few people in the background so the dial doesn't wait.
+    private func prefetchResearch() {
+        guard settings.useAIAgent, settings.currentAgentPrompt?.researchFirst == true else { return }
+        for l in queue.dropFirst(index).prefix(3) { WebsiteReader.prefetch(l) }
     }
 
     private var isCountdown: Bool { if case .countdown = state { return true } else { return false } }
@@ -887,6 +889,7 @@ final class Session {
     /// A person just came on screen: on their LinkedIn day, send the request right away
     /// (once per person per session, so going Back doesn't send twice).
     private func leadShown() {
+        prefetchResearch()
         guard isLive, let lead, linkedInTried.insert(History.key(lead.id)).inserted else { return }
         connectOnLinkedIn(lead)
     }

@@ -224,7 +224,7 @@ struct AIPromptSets: View {
             }
             .disabled(store.settings.agentPrompts.count < 2)
         }
-        Toggle("Research first: if there's no first name, read the firm's website to find who to ask for before dialing. If nothing is found, the AI asks the front desk.", isOn: Binding(
+        Toggle("Research first: if there's no first name, Claude looks up who to ask for (firm website, state bar, LinkedIn) before dialing. Uses your Anthropic key, a few cents a firm. If nothing is found, the AI asks the front desk.", isOn: Binding(
             get: { store.settings.currentAgentPrompt?.researchFirst ?? false },
             set: { on in
                 if let i = store.settings.agentPrompts.firstIndex(where: { $0.id == store.settings.currentAgentPrompt?.id }) {
