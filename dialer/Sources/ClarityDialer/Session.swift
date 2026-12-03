@@ -817,9 +817,10 @@ final class Session {
 
     /// Today's status for them, set only on their first call of the day (redials never step it again).
     func autoStatus(for lead: Lead) -> String? {
-        let callsToday = history.dates(lead.id).filter { Calendar.current.isDateInToday($0) }.count
+        // No "first call today" check: Aircall logs its own call Task, which made every call look
+        // like the 2nd and blocked the move. The ladder only ever moves forward, so repeating is harmless.
         // Contacts have no sequence, but their first call still moves them out of New.
-        guard callsToday <= 1, let step = todayStep(for: lead) ?? (lead.object == .contact ? 0 : nil) else { return nil }
+        guard let step = todayStep(for: lead) ?? (lead.object == .contact ? 0 : nil) else { return nil }
         return settings.cadence.status(forStep: step, current: lead.status, options: statusOptions)
     }
 

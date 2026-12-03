@@ -1,7 +1,7 @@
 import Foundation
 
-/// After an AI call: Claude reads the transcript, writes notes into Salesforce, fills in blank
-/// fields, sets when to call back (and saves that as an open Salesforce Task), and can email them.
+//// After an AI call: Claude reads the transcript, adds notes to the call's Salesforce Task, fills in blank
+/// fields, sets when to call back (kept in the app), and drafts an email.
 /// The next AI call to that person gets the history, so it can open with "it's Kevin again".
 struct FollowUp: Codable, Equatable, Sendable {
     var leadID: String
@@ -88,8 +88,10 @@ enum FollowUps {
         if !w.email.isEmpty, w.email.caseInsensitiveCompare(lead.email ?? "") != .orderedSame {
             note += "\nEmail heard on call: \(w.email)" + ((lead.email ?? "").isEmpty ? "" : " (Salesforce has \(lead.email!), not changed)")
         }
-        do { try await Salesforce.addNote(whoID: lead.id, subject: "AI call notes", body: note) }
-        catch { Log.add("followup", "note to Salesforce failed: \(error.localizedDescription)") }
+        if let at = f.callBackAt { note += "\nNext AI callback: \(at.formatted(date: .abbreviated, time: .shortened))" }
+        do {
+            if !(try await Salesforce.appendToCallTask(whoID: lead.id, text: note)) { Log.add("followup", "no call Task found today to add notes to") }
+        } catch { Log.add("followup", "notes to Salesforce failed: \(error.localizedDescription)") }
         var fill: [String: String] = [:]
         if (lead.email ?? "").isEmpty, !w.email.isEmpty { fill["Email"] = w.email }
         if lead.firstName.isEmpty, !w.contactFirstName.isEmpty { fill["FirstName"] = w.contactFirstName }
@@ -99,11 +101,6 @@ enum FollowUps {
             do { try await Salesforce.fillBlanks(lead, fill); Log.add("followup", "filled in Salesforce: \(fill.keys.sorted().joined(separator: ", "))") }
             catch { Log.add("followup", "filling Salesforce fields failed: \(error.localizedDescription)") }
         }
-        if let at = f.callBackAt {
-            do { try await Salesforce.addCallbackTask(whoID: lead.id, at: at, about: "AI callback: \(f.contactName.isEmpty ? lead.name : f.contactName), \(f.bestTime.replacingOccurrences(of: "_", with: " "))", body: note) }
-            catch { Log.add("followup", "callback Task failed: \(error.localizedDescription)") }
-        }
-
         // The follow-up email.
         let to = !w.email.isEmpty ? w.email : (lead.email ?? "")
         guard w.sendEmail, !done, !to.isEmpty, !f.emailed, settings.followUpEmail != .off,
