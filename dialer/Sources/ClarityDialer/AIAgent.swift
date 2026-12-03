@@ -32,23 +32,31 @@ final class AIAgent {
         Log.add("ai", "instructions: \(prompt.count) characters, \(slots.count) open times, voice=\(settings.agentVoice), model=\(Self.model)")
         Task {
             do {
-                let t0 = Date()
-                Log.add("openai", "asking OpenAI for a short-lived key")
                 let voice = Self.voices.contains(settings.agentVoice) ? settings.agentVoice : "cedar"
-                var secret: String
-                do {
-                    secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice, model: Self.model)
-                } catch let e as NSError where e.code == 400 && e.localizedDescription.contains("model") {
-                    Log.add("openai", "\(Self.model) was turned down: trying \(Self.backupModel)")
-                    secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice, model: Self.backupModel)
+                var lastError = ""
+                for model in [Self.model, Self.backupModel] {
+                    let t0 = Date()
+                    Log.add("openai", "asking OpenAI for a short-lived key (\(model))")
+                    let secret: String
+                    do { secret = try await Self.clientSecret(key: key, instructions: prompt, voice: voice, model: model) } catch {
+                        lastError = error.localizedDescription
+                        if lastError.contains("model") { Log.add("openai", "\(model) turned down: trying the next one"); continue }
+                        throw error
+                    }
+                    Log.add("openai", "got the short-lived key in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s (\(secret.prefix(6))…)")
+                    guard let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") else {
+                        status = "Agent on the call (\(model))"
+                        Log.add("ai", "agent started for \(lead?.name ?? "?") on \(model)")
+                        return
+                    }
+                    lastError = err
+                    if err.contains("invalid_model") || err.contains("not supported in realtime") {
+                        Log.add("openai", "\(model) not allowed for live calls: trying the next one")
+                        continue
+                    }
+                    break
                 }
-                Log.add("openai", "got the short-lived key in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s (\(secret.prefix(6))…)")
-                if let err = await AircallPhone.shared.startAgent(key: secret, url: "https://api.openai.com/v1/realtime/calls") {
-                    fail(err)
-                } else {
-                    status = "Agent on the call"
-                    Log.add("ai", "agent started for \(lead?.name ?? "?")")
-                }
+                fail(lastError)
             } catch { fail(error.localizedDescription) }
         }
     }
