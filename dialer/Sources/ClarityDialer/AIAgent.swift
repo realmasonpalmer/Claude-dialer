@@ -153,8 +153,17 @@ final class AIAgent {
                               lead: lead, rep: rep)
         let iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd'T'HH:mm"
         let say = DateFormatter(); say.dateFormat = "EEEE MMM d, h:mm a"
+        let theirZone = lead?.zone
+        let ourName = TimeZone.current.localizedName(for: .shortGeneric, locale: Locale(identifier: "en_US")) ?? TimeZone.current.identifier
+        let theirs = DateFormatter(); theirs.dateFormat = "EEEE h:mm a"; theirs.timeZone = theirZone?.timeZone
         let times = slots.isEmpty ? "(none found: offer to have Oliver email times)"
-            : slots.map { "- \(say.string(from: $0)) (start: \(iso.string(from: $0)))" }.joined(separator: "\n")
+            : slots.map { d in
+                let local = theirZone.map { z in z.timeZone == TimeZone.current ? " = same time for them" : " = \(theirs.string(from: d)) \(z.label) time for them" } ?? ""
+                return "- \(say.string(from: d)) \(ourName)\(local) (start: \(iso.string(from: d)))"
+            }.joined(separator: "\n")
+        let zoneNote = theirZone.map { z in
+            "They are in \(z.label) time (from Salesforce). When you offer a time, say it in THEIR time first, then ours if it's different, like \"Thursday at 1 your time, that's 10 our time.\" Use the exact times listed. Never work out time zones yourself."
+        } ?? "Their time zone isn't known. Before offering times, ask \"What time zone are you in?\" then work in their time and confirm it back."
         let noName = (lead?.firstName.trimmingCharacters(in: .whitespaces) ?? "").isEmpty
         return """
         \(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
@@ -162,8 +171,9 @@ final class AIAgent {
         Their email on file from Salesforce: \((lead?.email).flatMap { $0.isEmpty ? nil : $0 } ?? "none, so ask for it and spell it back")
         To confirm it, read it back and ask "Is that still the best email?" Use it unless they give a new one.
 
-        Oliver's open 30 minute times (\(TimeZone.current.identifier)):
+        Oliver's open 30 minute times:
         \(times)
+        \(zoneNote)
 
         \(flexibility(settings))
 
