@@ -426,7 +426,7 @@ final class Session {
         }
         // Once you've spoken it's a person: only words no person says still mean voicemail.
         // The AI talking to someone counts too: a receptionist saying "want his voicemail?" is a person.
-        let person = repSpoke || AIAgent.shared.active
+        let person = repSpoke || AIAgent.shared.talking
         let isVoicemail = person ? Voicemail.certain(text) : (Voicemail.detects(text, earlyInCall: early) || Voicemail.longGreeting(text, earlyInCall: early))
         if isVoicemail { voicemailHeard(text) } else if gateOpen { gateHeard(text) }
     }
@@ -442,6 +442,10 @@ final class Session {
         closeGate()
         gateOpen = true
         Log.add("ai", "gate: listening to who answered")
+        // Connect the AI now, silent and off the call, so it's ready the instant a person speaks.
+        if menuStarted == nil, !AIAgent.shared.active {
+            AIAgent.shared.start(lead: lead, settings: settings, script: aiScript(), standby: true)
+        }
         // After pressing menu keys, silence is hold music or ringing: wait for a voice instead.
         guard menuStarted == nil else { return }
         gateTask = Task { [weak self] in
@@ -452,7 +456,10 @@ final class Session {
     }
 
     private func closeGate(_ why: String? = nil) {
-        if let why, gateOpen { Log.add("ai", "gate: \(why)") }
+        if let why, gateOpen {
+            Log.add("ai", "gate: \(why)")
+            if AIAgent.shared.standby { AIAgent.shared.stop() }
+        }
         gateOpen = false
         gateTask?.cancel(); gateTask = nil
     }
@@ -551,6 +558,11 @@ final class Session {
     private func gateHuman(_ why: String) {
         guard onCall else { return }
         closeGate()
+        if AIAgent.shared.standby {
+            Log.add("ai", "gate: human (\(why)) -> AI on")
+            AIAgent.shared.release(speak: heardText.isEmpty && why.hasPrefix("silence"))
+            return
+        }
         Log.add("ai", "gate: human (\(why)) -> starting the AI")
         AIAgent.shared.start(lead: lead, settings: settings, script: aiScript(), greeting: heardText)
     }
@@ -608,6 +620,11 @@ final class Session {
     func heardBeep(freq: Double = 0, seconds: Double = 0.5) {
         let now = Date()
         if onCall { beepAt = now }
+        // Transferred to voicemail mid AI call: a beep is the recording, not the person.
+        if onCall, AIAgent.shared.talking, !repSpoke, (0.15...1.5).contains(seconds), vmAt == nil {
+            Log.add("call", "voicemail beep during the AI call")
+            voicemailHeard("(voicemail beep)")
+        }
         recentTones.append(now)
         recentTones.removeAll { now.timeIntervalSince($0) > 5 }
         if (0.35...0.7).contains(seconds), Rules.isBusySignal(recentTones) { busySignal() }

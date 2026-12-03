@@ -39,6 +39,9 @@ final class AICallLog {
         }
     }
 
+    /// Standby that never reached a person (voicemail, menu, you took it): no record, no follow-up.
+    func discard() { ending?.cancel(); started = nil; lines = [] }
+
     /// The last spoken words arrive a moment after the call ends, so wait before saving.
     func endSoon() {
         guard started != nil else { return }

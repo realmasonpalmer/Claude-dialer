@@ -635,6 +635,21 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
               a.stop = true; a.timers.forEach(function (t) { clearTimeout(t); clearInterval(t); });
               try { a.ctx.close(); } catch (e) {}
             },
+            // Puts the AI's voice on the call (in place of the mic).
+            putOn: function () {
+              var s = this.outSender, o = this.outTrack;
+              if (!s || !o) return;
+              s.replaceTrack(o).then(function () { dbg('route', 'replaceTrack OK: the call now sends ' + trackInfo(s.track)); },
+                function (e) { dbg('route', 'replaceTrack FAILED: ' + e); post({ kind: 'ai', text: 'could not put the AI voice on the call: ' + e }); });
+            },
+            // Standby over: a person answered. speak = nobody has talked yet, so the AI says hello.
+            release: function (speak) {
+              this.held = false;
+              if (this.audio) this.audio.muted = false;
+              this.putOn();
+              if (speak && this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify({ type: 'response.create' }));
+              return 'released';
+            },
             prepare: function () {
               var call = window.__clarityCall || {};
               var sender = callSender();
@@ -651,10 +666,10 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
                 var t = ev.track;
                 dbg('route', 'GPT-Live voice track arrived: ' + trackInfo(t));
                 t.addEventListener('unmute', function () { dbg('route', 'GPT-Live voice unmuted (audio flowing)'); });
-                var outTrack = self.mixAmbience(t);
-                sender.replaceTrack(outTrack).then(function () { dbg('route', 'replaceTrack OK: the call now sends ' + trackInfo(sender.track)); },
-                  function (e) { dbg('route', 'replaceTrack FAILED: ' + e); post({ kind: 'ai', text: 'could not put the AI voice on the call: ' + e }); });
-                try { var a = new Audio(); a.autoplay = true; a.srcObject = new MediaStream([t]); self.audio = a;
+                self.outTrack = self.mixAmbience(t); self.outSender = sender;
+                if (self.held) dbg('route', 'AI on standby: connected but silent until a person is heard');
+                else self.putOn();
+                try { var a = new Audio(); a.autoplay = true; a.muted = !!self.held; a.srcObject = new MediaStream([t]); self.audio = a;
                   var p = a.play(); if (p) p.then(function () { dbg('route', 'AI voice playing in your ears'); }, function (e) { dbg('route', 'local playback blocked: ' + e); }); } catch (e) {}
               };
               var dc = pc.createDataChannel('oai-events'); self.dc = dc;
@@ -893,11 +908,15 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
 
     /// GPT-Live step 1: the phone builds a connection offer. Returns the SDP, or "ERR ...".
     /// `ambience`: background volume (0 = off).
-    func liveOffer(ambience: Double, micMovement: Double, tone: Double, room: Double) async -> String {
+    func releaseAgent(speak: Bool) async {
+        _ = try? await webView.callAsyncJavaScript("return window.__clarityAI ? window.__clarityAI.release(s) : 'none';", arguments: ["s": speak], in: callFrame, contentWorld: .page)
+    }
+
+    func liveOffer(ambience: Double, micMovement: Double, tone: Double, room: Double, held: Bool = false) async -> String {
         let b64 = ambience > 0 ? ambienceB64 : ""
         if ambience > 0 && b64.isEmpty { Log.add("ambience", "office-ambience.mp3 not found in the app") }
-        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; window.__clarityAI.micAmount = m; window.__clarityAI.toneAmount = t; window.__clarityAI.roomAmount = r; return await window.__clarityAI.prepare();"
-        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience, "m": micMovement, "t": tone, "r": room], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
+        let js = "if (!window.__clarityAI) return 'ERR hooks not loaded in this frame'; window.__clarityAI.ambience = a || null; window.__clarityAI.ambienceGain = g; window.__clarityAI.micAmount = m; window.__clarityAI.toneAmount = t; window.__clarityAI.roomAmount = r; window.__clarityAI.held = h; return await window.__clarityAI.prepare();"
+        do { return (try await webView.callAsyncJavaScript(js, arguments: ["a": b64, "g": ambience, "m": micMovement, "t": tone, "r": room, "h": held], in: callFrame, contentWorld: .page) as? String) ?? "ERR no answer" }
         catch { return "ERR \(error.localizedDescription)" }
     }
 
