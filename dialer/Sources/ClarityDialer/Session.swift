@@ -425,7 +425,9 @@ final class Session {
             return hangUp()
         }
         // Once you've spoken it's a person: only words no person says still mean voicemail.
-        let isVoicemail = repSpoke ? Voicemail.certain(text) : (Voicemail.detects(text, earlyInCall: early) || Voicemail.longGreeting(text, earlyInCall: early))
+        // The AI talking to someone counts too: a receptionist saying "want his voicemail?" is a person.
+        let person = repSpoke || AIAgent.shared.active
+        let isVoicemail = person ? Voicemail.certain(text) : (Voicemail.detects(text, earlyInCall: early) || Voicemail.longGreeting(text, earlyInCall: early))
         if isVoicemail { voicemailHeard(text) } else if gateOpen { gateHeard(text) }
     }
 
