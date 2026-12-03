@@ -84,7 +84,8 @@ enum GoogleCalendar {
         req.httpMethod = "POST"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: sendNow ? ["raw": raw] : ["message": ["raw": raw]])
+        let payload: [String: Any] = sendNow ? ["raw": raw] : ["message": ["raw": raw]]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let (data, r) = try await URLSession.shared.data(for: req)
         guard (r as? HTTPURLResponse)?.statusCode == 200 else {
             let why = String(data: data.prefix(300), encoding: .utf8) ?? ""

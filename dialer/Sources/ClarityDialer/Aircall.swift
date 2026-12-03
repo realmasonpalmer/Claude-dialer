@@ -906,7 +906,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
     func muteRep(_ on: Bool) async {
         let js = "window.__clarityRepMuted = " + (on ? "true" : "false") + "; var c = window.__clarityCall || {}; if (c.mic) c.mic.enabled = " + (on ? "false" : "true") + "; return c.mic ? 'mic ' + (c.mic.enabled ? 'on' : 'off') : 'no call yet';"
         let r = try? await webView.callAsyncJavaScript(js, arguments: [:], in: callFrame, contentWorld: .page)
-        Log.add("route", "your mic \(on ? "muted for the AI" : "back on") (\(r.map { "\($0 ?? "")" } ?? "?"))")
+        Log.add("route", "your mic \(on ? "muted for the AI" : "back on") (\(r.map { "\($0)" } ?? "?"))")
     }
 
     /// Presses phone keys on the call (real keypad tones, like tapping Aircall's keypad).
@@ -914,7 +914,7 @@ final class AircallPhone: NSObject, WKUIDelegate, WKScriptMessageHandler {
         let js = "var c = window.__clarityCall || {}; var s = c.sender; if (!s || !s.dtmf) return 'no dtmf'; s.dtmf.insertTones(k, 160, 90); return 'ok';"
         let r = try? await webView.callAsyncJavaScript(js, arguments: ["k": keys], in: callFrame, contentWorld: .page)
         let ok = (r as? String) == "ok"
-        Log.add("menu", "pressed \(keys): \(ok ? "tones sent" : "FAILED (\(r.map { "\($0 ?? "")" } ?? "no answer"))")")
+        Log.add("menu", "pressed \(keys): \(ok ? "tones sent" : "FAILED (\(r.map { "\($0)" } ?? "no answer"))")")
         return ok
     }
 

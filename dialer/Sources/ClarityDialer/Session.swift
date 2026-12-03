@@ -1125,8 +1125,9 @@ final class Session {
     /// A due AI callback still respects Do Not Call, a missing number and calling hours,
     /// but not the sequence's "not due yet" or "already called today".
     private static func callbackOK(_ why: Skip?) -> Bool {
+        guard let why else { return true }
         switch why {
-        case nil, .notDue, .calledToday, .finished: return true
+        case .notDue, .calledToday, .finished: return true
         default: return false
         }
     }
