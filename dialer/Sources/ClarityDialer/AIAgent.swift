@@ -29,7 +29,7 @@ final class AIAgent {
         guard let key = Keychain.read(.openai) else { status = "Add your OpenAI key in Settings (⌘,)"; Log.add("ai", "no OpenAI key saved"); return }
         self.lead = lead
         active = true
-        AICallLog.shared.begin(lead: lead)
+        AICallLog.shared.begin(lead: lead, settings: settings)
         status = "Agent starting…"
         Task {
             do {
@@ -195,8 +195,9 @@ final class AIAgent {
             "They are in \(z.label) time (from Salesforce). When you offer a time, say it in THEIR time first, then ours if it's different, like \"Thursday at 1 your time, that's 10 our time.\" Use the exact times listed. Never work out time zones yourself."
         } ?? "Their time zone isn't known. Before offering times, ask \"What time zone are you in?\" then work in their time and confirm it back."
         let noName = (lead?.firstName.trimmingCharacters(in: .whitespaces) ?? "").isEmpty
+        let callback = FollowUps.context(for: lead, callbackInstructions: settings.currentAgentPrompt?.callbackInstructions ?? AgentPrompt.defaultCallback)
         return """
-        \(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
+        \(callback.isEmpty ? "" : callback + "\n\n")\(noName ? "IMPORTANT: you do NOT know the name of the person to ask for. Wherever the script says \"firstname\", you don't have it. At the front desk, don't ask for anyone by name. Use the no-name line: ask who handles operations at the firm, get their name, say it back and ask to be connected. Use that name from then on.\n\n" : "")\(body)
 
         \(record(lead))
 

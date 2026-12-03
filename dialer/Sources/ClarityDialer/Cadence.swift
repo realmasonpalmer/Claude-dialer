@@ -69,8 +69,19 @@ extension Cadence {
         guard steps.indices.contains(i) else { return nil }
         let target = steps[i].status
         let cur = current.trimmed.isEmpty ? "New" : current
-        guard let at = ladder.firstIndex(where: { $0.caseInsensitiveCompare(cur) == .orderedSame }),
-              at < i + 1 else { return nil }
-        return options.first { $0.caseInsensitiveCompare(target) == .orderedSame }
+        let low = cur.lowercased()
+        // Salesforce's own "not yet reached" statuses ("Open - Not Contacted", "New", "Open") count as New.
+        let isNew = low == "new" || low == "open" || low.contains("not contacted") || low.contains("untouched")
+        let at = isNew ? 0 : ladder.firstIndex(where: { $0.caseInsensitiveCompare(cur) == .orderedSame })
+        if let at, at < i + 1, let exact = options.first(where: { $0.caseInsensitiveCompare(target) == .orderedSame }) {
+            return exact
+        }
+        // The org has no "1st Contact" etc.: on the first call, move a new person to its "Contacted" column.
+        if isNew, let contacted = options.first(where: { o in
+            let l = o.lowercased(); return l.contains("contacted") && !l.contains("not") }) ?? options.first(where: { o in
+            let l = o.lowercased(); return l.contains("working") || l.contains("attempt") }) {
+            return contacted
+        }
+        return nil
     }
 }

@@ -180,7 +180,26 @@ struct AIInstructions: View {
                 .scrollContentBackground(.hidden).padding(6)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                .frame(minWidth: 560, minHeight: 380)
+                .frame(minWidth: 560, minHeight: 300)
+            Text("Callback instructions (added on the 2nd call and later, with what happened before)").font(.subheadline.bold())
+            TextEditor(text: Binding(
+                get: { store.settings.currentAgentPrompt?.callbackInstructions ?? AgentPrompt.defaultCallback },
+                set: { new in
+                    if let i = store.settings.agentPrompts.firstIndex(where: { $0.id == store.settings.currentAgentPrompt?.id }) {
+                        store.settings.agentPrompts[i].callbackInstructions = new
+                    }
+                }))
+                .font(.body).scrollContentBackground(.hidden).padding(6)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                .frame(minHeight: 110)
+            Toggle("After each AI call: Claude writes notes into Salesforce, fills blank fields and sets a callback at their best time", isOn: $store.settings.aiFollowUp)
+                .font(.caption)
+            Picker("Follow-up email", selection: $store.settings.followUpEmail) {
+                ForEach(FollowUpEmail.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .frame(maxWidth: 320)
+            .disabled(!store.settings.aiFollowUp)
             HStack {
                 Button("Reset to default") { store.settings.agentPrompt = OutboundSettings.defaultAgentPrompt }
                 Spacer()

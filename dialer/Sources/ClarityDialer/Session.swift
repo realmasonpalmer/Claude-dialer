@@ -141,10 +141,14 @@ final class Session {
             statusOptions = await crm.statuses(view.object)
             var callable: [Lead] = []
             skipped = []
+            var callbacks: [Lead] = []
             for l in leads {
+                if FollowUps.isDue(l.id), Self.callbackOK(Rules.skip(l, settings, history)) { callbacks.append(l); continue }
                 if let why = Rules.skip(l, settings, history) { skipped.append(SkippedLead(lead: l, reason: why)) } else { callable.append(l) }
             }
-            queue = Rules.order(callable, settings, history)
+            // AI callbacks whose time has come go first.
+            queue = callbacks + Rules.order(callable, settings, history)
+            if !callbacks.isEmpty { Log.add("followup", "\(callbacks.count) callback(s) due: \(callbacks.map(\.name).joined(separator: ", "))") }
             index = 0
             go(queue.isEmpty ? .finished : .ready)
             if isLive { startSequenceTexts() }
@@ -173,6 +177,10 @@ final class Session {
         guard let user = settings.aircallUserID, let from = settings.fromNumberID else {
             message = "Pick your Aircall user and number in Settings."
             return go(.ready)
+        }
+        if var f = FollowUps.get(lead.id), f.callBackAt.map({ $0 <= Date() }) == true {
+            f.callBackAt = nil // being called now; the wrap-up sets the next one
+            FollowUps.put(f)
         }
         let fresh = Attempt(
             leadID: lead.id, leadName: lead.name, listID: list?.id ?? "", listName: list?.label ?? "",
@@ -810,7 +818,8 @@ final class Session {
     /// Today's status for them, set only on their first call of the day (redials never step it again).
     func autoStatus(for lead: Lead) -> String? {
         let callsToday = history.dates(lead.id).filter { Calendar.current.isDateInToday($0) }.count
-        guard callsToday <= 1, let step = todayStep(for: lead) else { return nil }
+        // Contacts have no sequence, but their first call still moves them out of New.
+        guard callsToday <= 1, let step = todayStep(for: lead) ?? (lead.object == .contact ? 0 : nil) else { return nil }
         return settings.cadence.status(forStep: step, current: lead.status, options: statusOptions)
     }
 
@@ -1036,10 +1045,30 @@ final class Session {
 
     func stopAutoDialing() { pause() }
 
+    /// A due AI callback still respects Do Not Call, a missing number and calling hours,
+    /// but not the sequence's "not due yet" or "already called today".
+    private static func callbackOK(_ why: Skip?) -> Bool {
+        switch why {
+        case nil, .notDue, .calledToday, .finished: return true
+        default: return false
+        }
+    }
+
+    /// Callbacks that came due while dialing jump to next in line.
+    private func pullDueCallbacks() {
+        let after = index + 1
+        guard after <= queue.count else { return }
+        let tail = queue[after...]
+        let due = tail.filter { FollowUps.isDue($0.id) }
+        guard !due.isEmpty else { return }
+        queue = Array(queue[..<after]) + due + tail.filter { !FollowUps.isDue($0.id) }
+    }
+
     private func advance(autoDial: Bool = true) {
+        pullDueCallbacks()
         index += 1
         // Re-check as we go: calling hours change during the day.
-        while let l = lead, let why = Rules.skip(l, settings, history) {
+        while let l = lead, let why = Rules.skip(l, settings, history), !(FollowUps.isDue(l.id) && Self.callbackOK(why)) {
             skipped.append(SkippedLead(lead: l, reason: why))
             queue.remove(at: index)
         }

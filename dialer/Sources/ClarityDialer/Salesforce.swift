@@ -460,6 +460,32 @@ enum Salesforce {
         ])
     }
 
+    /// AI call notes, as a completed Task on the person.
+    static func addNote(whoID: String, subject: String, body: String) async throws {
+        let today = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate, .withDashSeparatorInDate])
+        _ = try await call("POST", "/services/data/\(apiVersion)/sobjects/Task", body: [
+            "WhoId": whoID, "Subject": subject, "Status": "Completed", "ActivityDate": today, "Description": String(body.prefix(30_000)),
+        ])
+    }
+
+    /// The AI's callback, as an open Task due that day, so it shows in Salesforce too.
+    static func addCallbackTask(whoID: String, at: Date, about: String, body: String) async throws {
+        let day = ISO8601DateFormatter.string(from: at, timeZone: .current, formatOptions: [.withFullDate, .withDashSeparatorInDate])
+        var json: [String: Any] = [
+            "WhoId": whoID, "Subject": about, "Status": "Not Started", "ActivityDate": day,
+            "Description": "Call back around \(at.formatted(date: .abbreviated, time: .shortened)) (your time).\n\n" + body,
+            "IsReminderSet": true, "ReminderDateTime": ISO8601DateFormatter().string(from: at),
+        ]
+        do { _ = try await call("POST", "/services/data/\(apiVersion)/sobjects/Task", body: json) }
+        catch { json["IsReminderSet"] = nil; json["ReminderDateTime"] = nil
+            _ = try await call("POST", "/services/data/\(apiVersion)/sobjects/Task", body: json) }
+    }
+
+    /// Fills fields on the Lead or Contact. The caller only passes fields that are blank in Salesforce.
+    static func fillBlanks(_ lead: Lead, _ fields: [String: String]) async throws {
+        try await call("PATCH", "/services/data/\(apiVersion)/sobjects/\(lead.object.rawValue)/\(lead.id)", body: fields)
+    }
+
     static func recordURL(_ id: String) -> URL? {
         Keychain.read(.sfInstance).flatMap { URL(string: "\($0)/\(id)") }
     }

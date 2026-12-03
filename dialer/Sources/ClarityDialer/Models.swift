@@ -153,6 +153,8 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     }
     var currentAgentPrompt: AgentPrompt? { agentPrompts.first { $0.id == selectedAgentPromptID } ?? agentPrompts.first }
     var agentVoice = "meridian"
+    var aiFollowUp = true          // after each AI call: notes to Salesforce, callback time, email
+    var followUpEmail = FollowUpEmail.draft
     var officeAmbience = true      // quiet office chatter under the AI voice
     var micMovement = 1.0          // AI voice mic-distance drift: 0 = off, 1 = ±1.5 dB with 3-4 dB dips (25%)
     var tonePct = 20.0             // slow tone wander: 20% = ±1 dB
@@ -200,6 +202,8 @@ struct OutboundSettings: Codable, Equatable, Sendable {
         }
         selectedAgentPromptID = try? c.decodeIfPresent(UUID.self, forKey: .selectedAgentPromptID)
         agentVoice = v(.agentVoice, d.agentVoice)
+        aiFollowUp = v(.aiFollowUp, d.aiFollowUp)
+        followUpEmail = v(.followUpEmail, d.followUpEmail)
         officeAmbience = v(.officeAmbience, d.officeAmbience)
         micMovement = v(.micMovement, d.micMovement)
         tonePct = v(.tonePct, d.tonePct)
@@ -213,6 +217,12 @@ struct OutboundSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// What to do with the follow-up email Claude writes after an AI call.
+enum FollowUpEmail: String, Codable, CaseIterable, Sendable {
+    case off, draft, send
+    var label: String { switch self { case .off: "Don't email"; case .draft: "Save as Gmail draft"; case .send: "Send it" } }
+}
+
 /// One saved set of AI agent instructions.
 struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
@@ -220,6 +230,15 @@ struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
     var body: String
     /// Before dialing someone with no first name, read their firm's website for the right person.
     var researchFirst = false
+    /// Added on the 2nd+ call to the same firm (after the call history).
+    var callbackInstructions = AgentPrompt.defaultCallback
+    static let defaultCallback = """
+    How to open a callback:
+    - Front desk: "Hey, it's Kevin again with Clarity Consulting. Is {{FirstName}} in?" If you know the receptionist's name, use it: "Hi Jen, it's Kevin again."
+    - If they ask, remind them briefly: "I called the other day, I sent {{FirstName}} a quick note about a lunch and learn."
+    - The person: "Hey {{FirstName}}, it's Kevin with Clarity. I spoke with your front desk the other day and sent you a short email. Did it come through?" Then go to the reason for the call.
+    - Don't repeat the whole pitch if they remember. Get to booking faster.
+    """
     init(name: String, body: String) { self.name = name; self.body = body }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -227,6 +246,7 @@ struct AgentPrompt: Codable, Identifiable, Hashable, Sendable {
         name = (try? c.decode(String.self, forKey: .name)) ?? "Instructions"
         body = (try? c.decode(String.self, forKey: .body)) ?? ""
         researchFirst = (try? c.decodeIfPresent(Bool.self, forKey: .researchFirst)) ?? false
+        callbackInstructions = (try? c.decodeIfPresent(String.self, forKey: .callbackInstructions)) ?? AgentPrompt.defaultCallback
     }
 }
 

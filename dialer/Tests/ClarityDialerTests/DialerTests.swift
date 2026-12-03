@@ -130,7 +130,9 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(seq.status(forStep: 2, current: "2nd Contact", options: opts), "3rd Contact")
         XCTAssertNil(seq.status(forStep: 1, current: "2nd Contact", options: opts), "never backwards")
         XCTAssertNil(seq.status(forStep: 0, current: "Qualified", options: opts), "off the ladder: leave it")
-        XCTAssertNil(seq.status(forStep: 0, current: "New", options: ["New", "Contacted"]), "org lacks the value")
+        XCTAssertEqual(seq.status(forStep: 0, current: "New", options: ["New", "Contacted"]), "Contacted", "org lacks the value: use its Contacted column")
+        XCTAssertEqual(seq.status(forStep: 0, current: "Open - Not Contacted", options: ["Open - Not Contacted", "Working - Contacted"]), "Working - Contacted")
+        XCTAssertNil(seq.status(forStep: 1, current: "Contacted", options: ["New", "Contacted"]), "already moved")
     }
 
     func testTextsAndVoicemailsPerDay() {

@@ -25,7 +25,7 @@ enum GoogleCalendar {
             .init(name: "response_type", value: "code"),
             .init(name: "client_id", value: clientID),
             .init(name: "redirect_uri", value: LoopbackLogin.redirectURI),
-            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.freebusy"),
+            .init(name: "scope", value: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/gmail.compose"),
             .init(name: "access_type", value: "offline"),
             .init(name: "prompt", value: "consent"),
             .init(name: "code_challenge", value: challenge),
@@ -70,6 +70,27 @@ enum GoogleCalendar {
         let t = try await token(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": id, "client_secret": secret])
         guard let a = t["access_token"] as? String else { throw GError(message: "Google gave no access token.") }
         return a
+    }
+
+    /// A plain email from the signed-in Google account: sent now, or saved as a Gmail draft.
+    /// Needs the Gmail permission: sign in to Google again in Settings once after updating.
+    static func email(to: String, subject: String, body: String, sendNow: Bool) async throws {
+        let token = try await accessToken()
+        let mime = "To: \(to)\r\nSubject: \(subject)\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n\(body)"
+        let raw = Data(mime.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let url = sendNow ? "https://gmail.googleapis.com/gmail/v1/users/me/messages/send" : "https://gmail.googleapis.com/gmail/v1/users/me/drafts"
+        var req = URLRequest(url: URL(string: url)!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: sendNow ? ["raw": raw] : ["message": ["raw": raw]])
+        let (data, r) = try await URLSession.shared.data(for: req)
+        guard (r as? HTTPURLResponse)?.statusCode == 200 else {
+            let why = String(data: data.prefix(300), encoding: .utf8) ?? ""
+            throw GError(message: why.contains("insufficient") || why.contains("PERMISSION")
+                ? "Gmail needs permission: sign in to Google again in Settings." : "Gmail error: \(why)")
+        }
     }
 
     /// Oliver's busy times, live from Google (includes invites he hasn't answered yet).

@@ -12,13 +12,15 @@ final class AICallLog {
     private var lines: [String] = []
     private var booked: String?
     private var prompt = ""
+    private var settings = OutboundSettings()
 
     /// The full instructions the AI was given, so a grader can tie results to the script version.
     func setPrompt(_ text: String) { prompt = text }
     private var ending: Task<Void, Never>?
 
-    func begin(lead: Lead?) {
+    func begin(lead: Lead?, settings: OutboundSettings = OutboundSettings()) {
         if started != nil { save() }
+        self.settings = settings
         ending?.cancel(); ending = nil
         self.lead = lead; started = Date(); lines = []; booked = nil; prompt = ""
     }
@@ -75,6 +77,7 @@ final class AICallLog {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try text.write(to: url, atomically: true, encoding: .utf8)
             Log.add("ai", "call saved to AI Calls/\(url.lastPathComponent)")
+            if let lead, settings.aiFollowUp { FollowUps.process(lead: lead, transcript: lines.joined(separator: "\n"), booked: booked, settings: settings) }
         } catch {
             Log.add("ai", "couldn't save the call record: \(error.localizedDescription)")
         }
